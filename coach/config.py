@@ -21,20 +21,22 @@ def chaos() -> bool:
     return os.getenv("CHAOS_FAIL_FIRST_ATTEMPT", "0") == "1"
 
 
-_client = None
+import threading
+
+_local = threading.local()
 
 
 def ch():
-    """Shared ClickHouse client (Cloud or local Docker, from .env)."""
-    global _client
-    if _client is None:
+    """One ClickHouse client per thread (activities run in a thread pool; a client can't run concurrent queries)."""
+    if getattr(_local, "client", None) is None:
         import clickhouse_connect
 
-        _client = clickhouse_connect.get_client(
+        _local.client = clickhouse_connect.get_client(
+            autogenerate_session_id=False,
             host=os.getenv("CLICKHOUSE_HOST", "localhost"),
             port=int(os.getenv("CLICKHOUSE_PORT", "8123")),
             username=os.getenv("CLICKHOUSE_USER", "default"),
             password=os.getenv("CLICKHOUSE_PASSWORD", ""),
             secure=os.getenv("CLICKHOUSE_SECURE", "false").lower() == "true",
         )
-    return _client
+    return _local.client

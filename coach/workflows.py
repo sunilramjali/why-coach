@@ -1,0 +1,156 @@
+"""Workflows hold only IDs and counters. No I/O, no time/random: workflow.sleep only."""
+from dataclasses import dataclass, field
+from datetime import timedelta
+
+from temporalio import workflow
+from temporalio.common import RetryPolicy
+from temporalio.workflow import ParentClosePolicy
+
+with workflow.unsafe.imports_passed_through():
+    from coach import activities as A
+
+RETRY = RetryPolicy(initial_interval=timedelta(seconds=1), backoff_coefficient=2.0, maximum_attempts=5)
+SHORT = dict(start_to_close_timeout=timedelta(seconds=30), retry_policy=RETRY)
+
+
+@dataclass
+class ReplayInput:
+    run: str
+    match_id: int
+    fan_team: str
+    coach_id: str
+    speed: float = 60.0
+    start_minute: int = 50
+
+
+@dataclass
+class SubInput:
+    run: str
+    match_id: int
+    team: str
+    minute: int
+    fan_team: str
+    coach_id: str
+    speed: float
+    final_minute: int
+
+
+@dataclass
+class CoachInput:
+    match_id: int
+    fan_team: str
+
+
+@dataclass
+class Card:
+    seq: int
+    sub_id: str
+    kind: str
+    minute: float
+    text: str
+    attempt: int
+    latency_ms: int
+
+
+@workflow.defn
+class MatchReplayWorkflow:
+    def __init__(self) -> None:
+        self.minute = 0
+
+    @workflow.query
+    def current_minute(self) -> int:
+        return self.minute
+
+    @workflow.run
+    async def run(self, inp: ReplayInput) -> int:
+        info = await workflow.execute_activity(A.match_info, inp.match_id, **SHORT)
+        groups: dict[int, list[str]] = {}
+        for g in info["sub_groups"]:
+            groups.setdefault(g["minute"], []).append(g["team"])
+        final = info["final_minute"]
+        start = max(0, min(inp.start_minute, final))
+        if start > 0:  # everything before the demo start: bulk load, no timers
+            await workflow.execute_activity(A.record_events, args=[inp.match_id, 0, start - 1], **SHORT)
+        step = 60.0 / inp.speed  # one match-minute in real seconds
+        started = 0
+        t0 = workflow.now()
+        for m in range(start, final + 1):
+            # durable timer per match-minute, on a fixed schedule so activity time doesn't make the clock drift
+            due = t0 + timedelta(seconds=(m - start + 1) * step)
+            await workflow.sleep(max(due - workflow.now(), timedelta(milliseconds=1)))
+            await workflow.execute_activity(A.record_events, args=[inp.match_id, m, m], **SHORT)
+            self.minute = m
+            for team in groups.get(m, []):  # sub group = same team + same minute -> one child
+                await workflow.start_child_workflow(
+                    SubstitutionWorkflow.run,
+                    SubInput(inp.run, inp.match_id, team, m, inp.fan_team, inp.coach_id, inp.speed, final),
+                    id=f"{inp.run}-sub-{inp.match_id}-{team}-{m}",
+                    parent_close_policy=ParentClosePolicy.ABANDON,
+                )
+                started += 1
+        coach = workflow.get_external_workflow_handle(inp.coach_id)
+        await coach.signal(CoachWorkflow.full_time, 2 * len(info["sub_groups"]))
+        return started
+
+
+@workflow.defn
+class SubstitutionWorkflow:
+    @workflow.run
+    async def run(self, s: SubInput) -> str:
+        sub_id = await workflow.execute_activity(
+            A.analyse_sub, args=[s.match_id, s.team, s.minute, s.fan_team, s.coach_id], **SHORT)
+        coach = workflow.get_external_workflow_handle(s.coach_id)
+        await coach.signal(CoachWorkflow.sub_now, sub_id)
+
+        follow = min(s.minute + 10, s.final_minute)
+        await workflow.sleep(timedelta(seconds=(follow - s.minute) * 60.0 / s.speed))  # durable: survives worker kill
+        verdict = await workflow.execute_activity(
+            A.measure_impact, args=[s.match_id, sub_id, follow, follow == s.final_minute, s.fan_team], **SHORT)
+        await coach.signal(CoachWorkflow.sub_followup, sub_id)
+        return verdict
+
+
+@workflow.defn
+class CoachWorkflow:
+    """One per fan. Turns analyses into cards, in arrival order."""
+
+    def __init__(self) -> None:
+        self.queue: list[tuple[str, str]] = []
+        self.feed_items: list[Card] = []
+        self.expected: int | None = None
+
+    @workflow.signal
+    def sub_now(self, sub_id: str) -> None:
+        self.queue.append(("sub_now", sub_id))
+
+    @workflow.signal
+    def sub_followup(self, sub_id: str) -> None:
+        self.queue.append(("sub_followup", sub_id))
+
+    @workflow.signal
+    def full_time(self, expected_cards: int) -> None:
+        self.expected = expected_cards
+
+    @workflow.query
+    def feed(self) -> list[Card]:
+        return self.feed_items
+
+    @workflow.query
+    def pending(self) -> int:
+        return len(self.queue)
+
+    @workflow.run
+    async def run(self, c: CoachInput) -> int:
+        wf_id = workflow.info().workflow_id
+        while True:
+            await workflow.wait_condition(
+                lambda: bool(self.queue) or (self.expected is not None and len(self.feed_items) >= self.expected))
+            if not self.queue:
+                return len(self.feed_items)
+            kind, sub_id = self.queue.pop(0)
+            card = await workflow.execute_activity(
+                A.write_card, args=[wf_id, c.match_id, sub_id, kind, c.fan_team], **SHORT)
+            seq = len(self.feed_items) + 1
+            await workflow.execute_activity(
+                A.record_message, args=[wf_id, seq, c.fan_team, sub_id, kind, card], **SHORT)
+            self.feed_items.append(Card(seq, sub_id, kind, card["minute"], card["text"], card["attempt"], card["latency_ms"]))
