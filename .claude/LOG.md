@@ -34,3 +34,4 @@ Append-only. A SessionStart hook adds a `## Session <timestamp>` header each tim
 - 17:16 Styled title: event kicker pill, spinning ⚽, gradient 'why-coach' with red dash, italic tagline, tech pills, accent rule.
 - 17:20 Demo page fits one window: title column left | phone (scales to 94vh) | panel (scrolls inside). Checked at 1440x900 and 1280x800.
 - 17:21 Added 'Why Temporal' callout under the title (user's line, humanised).
+- 17:25 Title pinned top-left; phone bigger (96vh tall, up to 470px wide); 'Why Temporal' card removed; ClickHouse line added as plain text under the title.
