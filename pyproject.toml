@@ -1,0 +1,19 @@
+[project]
+name = "touchline-coach"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+  "temporalio",
+  "anthropic",
+  "langfuse",
+  "clickhouse-connect",
+  "fastapi",
+  "uvicorn",
+  "python-dotenv",
+]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[tool.uv]
+package = false

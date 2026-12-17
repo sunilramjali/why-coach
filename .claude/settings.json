@@ -1,0 +1,15 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "printf '\\n## Session %s (%s)\\n' \"$(date '+%Y-%m-%d %H:%M')\" \"$(jq -r '.source // \"start\"' 2>/dev/null || echo start)\" >> \"$CLAUDE_PROJECT_DIR/.claude/LOG.md\""
+          }
+        ]
+      }
+    ]
+  }
+}
