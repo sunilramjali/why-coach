@@ -17,6 +17,7 @@ Hackathon build (kickoff() Hack Night, Craven Cottage). Challenge: **"Build a co
 | `.claude/docs/architecture.md` | Workflows, activities, Temporal rules, Langfuse tracing |
 | `.claude/docs/substitution-logic.md` | The match's subs, reason rules, shape, players, momentum, follow-up, card rules |
 | `.claude/docs/data.md` | StatsBomb loader notes, ClickHouse schema, idempotency |
+| `.claude/docs/premortem-postmortem.md` | Demo risks + pre-flight checklist, build post-mortem, edge cases, where to trace failures |
 | `.claude/docs/resources.md` | Hackathon kit: rules, credit links, Temporal-for-Claude-Code setup, data sources |
 
 ## Settled decisions (do not re-litigate)

@@ -82,7 +82,7 @@ class MatchReplayWorkflow:
         final = info["final_minute"]
         start = max(0, min(inp.start_minute, final))
         if start > 0:  # everything before the demo start: bulk load, no timers
-            await workflow.execute_activity(A.record_events, args=[inp.match_id, 0, start - 1], **DATA)
+            await workflow.execute_activity(A.record_events, args=[inp.match_id, 0, start - 1, inp.coach_id], **DATA)
         step = 60.0 / inp.speed  # one match-minute in real seconds
         started = 0
         t0 = workflow.now()
@@ -90,7 +90,7 @@ class MatchReplayWorkflow:
             # durable timer per match-minute, on a fixed schedule so activity time doesn't make the clock drift
             due = t0 + timedelta(seconds=(m - start + 1) * step)
             await workflow.sleep(max(due - workflow.now(), timedelta(milliseconds=1)))
-            await workflow.execute_activity(A.record_events, args=[inp.match_id, m, m], **DATA)
+            await workflow.execute_activity(A.record_events, args=[inp.match_id, m, m, inp.coach_id], **DATA)
             self.minute = m
             for team in groups.get(m, []):  # sub group = same team + same minute -> one child
                 await workflow.start_child_workflow(
@@ -169,7 +169,7 @@ class CoachWorkflow:
             except ActivityError:
                 # retries exhausted: degrade, don't die. The fan still gets the rules' read.
                 card = await workflow.execute_activity(
-                    A.fallback_card, args=[c.match_id, sub_id, kind, c.fan_team], **DATA)
+                    A.fallback_card, args=[c.match_id, sub_id, kind, c.fan_team, wf_id], **DATA)
             seq = len(self.feed_items) + 1
             await workflow.execute_activity(
                 A.record_message, args=[wf_id, seq, c.fan_team, sub_id, kind, card], **DATA)

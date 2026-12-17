@@ -104,7 +104,7 @@
 
 <div class="panel">
   <h2>Demo control</h2>
-  <div class="sub">Each button starts a fresh match from 50' at 60x.</div>
+  <div class="sub">Each button starts a fresh match from 50' at 60x. One match at a time (~55 s).</div>
 
   <div class="group">Works</div>
   <button data-s="normal">✅ Normal match<small>All 8 cards, no faults</small></button>
@@ -140,8 +140,13 @@ document.querySelectorAll("button[data-s]").forEach((b) => b.onclick = () => kic
 $("kill").onclick = () => fetch("/worker/kill", { method: "POST" }).then(refreshEvents);
 $("restart").onclick = () => fetch("/worker/start", { method: "POST" }).then(refreshEvents);
 
+const scenarioButtons = () => document.querySelectorAll("button[data-s]");
+function lock(on) { scenarioButtons().forEach((b) => b.disabled = on); }
 async function kickoff(scenario) {
-  const r = await fetch(`/replay?scenario=${scenario}`, { method: "POST" }).then((r) => r.json());
+  lock(true);  // one match at a time: overlapping runs would share the crash / outage
+  const res = await fetch(`/replay?scenario=${scenario}`, { method: "POST" });
+  if (!res.ok) { lock(false); refreshEvents(); return; }
+  const r = await res.json();
   coach = r.coach_id; replay = r.replay_id; seen = new Set();
   $("feed").innerHTML = '<div class="empty">Watching the game…</div>';
   $("clock").textContent = "50'";
@@ -258,6 +263,7 @@ async function poll() {
     if (d.minute !== null) $("clock").textContent = `${d.minute}'`;
     if (d.cards.length && !seen.size) $("feed").innerHTML = "";
     for (const c of d.cards) if (!seen.has(c.seq)) { seen.add(c.seq); addCard(c); }
+    if (d.cards.length >= 8) lock(false);  // match finished: allow the next scenario
   } catch (e) {
     $("status").className = "status down";
     $("status").textContent = "Coach reconnecting… (your cards are safe)";

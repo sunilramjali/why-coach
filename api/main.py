@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse  # noqa: E402
 from temporalio.client import Client  # noqa: E402
 
 from coach.config import ROOT, SPEED, START_MINUTE, TEMPORAL_ADDRESS  # noqa: E402
+from coach.activities import incident  # noqa: E402
 from coach.replay import start  # noqa: E402
 
 app = FastAPI(title="why-coach")
@@ -28,11 +29,18 @@ LOG_FILE = ROOT / ".worker.log"
 worker: subprocess.Popen | None = None
 events: list[dict] = []  # demo timeline shown in the control panel
 t0 = time.monotonic()
+session = {"coach_id": "", "started": 0.0}  # current match, so incidents land in its Langfuse session
 
 
-def log(msg: str) -> None:
-    events.append({"t": round(time.monotonic() - t0, 1), "msg": msg})
+def log(msg: str, trace: bool = False, **detail) -> None:
+    events.append({"t": round(time.monotonic() - (session["started"] or t0), 1), "msg": msg})
     del events[:-40]
+    if trace and session["coach_id"]:  # also record it in Langfuse (incidents trace of this match)
+        try:
+            level = "DEFAULT" if msg[:1] in ("▶", "🟢") else "WARNING"
+            incident(session["coach_id"], msg, {"source": "demo control", **detail}, level=level)
+        except Exception:
+            pass
 
 
 async def client() -> Client:
@@ -54,19 +62,22 @@ def start_worker() -> None:
     env = {k: v for k, v in os.environ.items() if k != "CHAOS_FAIL_FIRST_ATTEMPT"}
     worker = subprocess.Popen([sys.executable, "-m", "coach.worker"], cwd=ROOT, env=env,
                               stdout=open(LOG_FILE, "a"), stderr=subprocess.STDOUT)
-    log(f"🟢 worker started (pid {worker.pid})")
+    log(f"🟢 worker started (pid {worker.pid})", trace=True, pid=worker.pid)
 
 
 def kill_worker() -> None:
     if worker_alive():
         worker.kill()  # SIGKILL: a real crash, no graceful shutdown
         worker.wait()
-        log("💥 worker killed (SIGKILL)")
+        log("💥 worker killed (SIGKILL)", trace=True)
 
 
 @app.on_event("startup")
 async def _startup() -> None:
     if MANAGE:
+        # a worker left over from an earlier API run would keep polling, and "kill worker" wouldn't really crash it
+        subprocess.run(["pkill", "-f", "python -m coach.worker"], capture_output=True)
+        subprocess.run(["pkill", "-f", "coach.worker"], capture_output=True)
         start_worker()
 
 
@@ -100,10 +111,10 @@ def match_secs(minute: int, start_minute: int, speed: float) -> float:
 async def _crash_worker(start_minute: int, speed: float) -> None:
     await asyncio.sleep(match_secs(60, start_minute, speed))  # after the 57' card, before its 67' follow-up
     kill_worker()
-    log("⏳ 57' follow-up timer is pending in Temporal, no worker alive")
+    log("⏳ 57' follow-up timer is pending in Temporal, no worker alive", trace=True)
     await asyncio.sleep(10)
     start_worker()
-    log("🔁 worker back: Temporal replays history, timer fires, nothing lost")
+    log("🔁 worker back: Temporal replays history, timer fires, nothing lost", trace=True)
 
 
 def _docker(*args: str) -> bool:
@@ -114,13 +125,13 @@ def _docker(*args: str) -> bool:
 async def _clickhouse_outage(start_minute: int, speed: float) -> None:
     await asyncio.sleep(match_secs(55, start_minute, speed))  # outage spans the 57' sub analysis
     if _docker("stop", "-t", "0", CH_CONTAINER):
-        log("🗄 ClickHouse stopped: record_events / analyse_sub start failing and retrying")
+        log("🗄 ClickHouse stopped: record_events / analyse_sub start failing and retrying", trace=True)
     else:
         log("⚠️ could not stop ClickHouse container (Cloud? docker down?)")
         return
     await asyncio.sleep(6)
     _docker("start", CH_CONTAINER)
-    log("🗄 ClickHouse back: retries succeed, cards arrive late but complete")
+    log("🗄 ClickHouse back: retries succeed, cards arrive late but complete", trace=True)
 
 
 SCENARIOS = {
@@ -144,8 +155,13 @@ async def replay(start_minute: int = START_MINUTE, speed: float = SPEED, scenari
     if MANAGE and not worker_alive():
         start_worker()
     events.clear()
-    r = await start(start_minute, speed, scenario if scenario in ("claude_blip", "claude_down") else "normal")
-    log(f"▶️ kick off from {start_minute}': {SCENARIOS[scenario]}")
+    try:
+        r = await start(start_minute, speed, scenario if scenario in ("claude_blip", "claude_down") else "normal")
+    except Exception as e:  # Temporal server down etc.
+        log(f"❌ could not start match: {type(e).__name__}: {e}")
+        raise HTTPException(503, f"could not start match: {e}")
+    session.update(coach_id=r["coach_id"], started=time.monotonic())
+    log(f"▶️ kick off from {start_minute}': {SCENARIOS[scenario]}", trace=True, scenario=scenario)
     if scenario == "worker_crash":
         asyncio.create_task(_crash_worker(start_minute, speed))
     elif scenario == "clickhouse_outage":

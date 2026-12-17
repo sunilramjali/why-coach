@@ -55,6 +55,30 @@ def _flush():
         lf().flush()
 
 
+JARGON = ("xg", "ppda", "low block", "half-space", "half space", "transition", "pressing trigger", "overload")
+
+
+def incident(session_id: str, name: str, detail: dict | None = None, level: str = "WARNING") -> None:
+    """One 'incidents' trace per match session: crashes, outages and recovered retries, in time order."""
+    client = lf()
+    if not client:
+        return
+    from langfuse import propagate_attributes
+
+    with propagate_attributes(session_id=session_id, trace_name="incidents", tags=["touchline-coach", "incident"]):
+        client.create_event(trace_context={"trace_id": client.create_trace_id(seed=f"{session_id}:incidents")},
+                            name=name, metadata=detail or {}, level=level, status_message=name)
+    client.flush()
+
+
+def _note_retry(session_id: str, what: str) -> None:
+    """Called at the start of an activity: if this is a retry, record that it recovered (visible in Langfuse)."""
+    a = activity.info().attempt
+    if a > 1 and session_id:
+        incident(session_id, f"🔁 {what} recovered on attempt {a}",
+                 {"activity": activity.info().activity_type, "workflow_id": activity.info().workflow_id, "attempt": a})
+
+
 # ---------- replay ----------
 @activity.defn
 def match_info(match_id: int) -> dict:
@@ -68,12 +92,12 @@ def match_info(match_id: int) -> dict:
 
 
 @activity.defn
-def record_events(match_id: int, lo: int, hi: int) -> int:
+def record_events(match_id: int, lo: int, hi: int, session_id: str = "") -> int:
     """Insert all events with lo <= minute <= hi. Idempotent (ReplacingMergeTree on (match_id, idx))."""
     rs = rows(match_id, lo, hi)
     if rs:
-        cols = list(rs[0].keys())
-        ch().insert("match_events", [[r[c] for c in cols] for r in rs], column_names=cols)
+        ch().insert("match_events", [[r[c] for c in rs[0]] for r in rs], column_names=list(rs[0].keys()))
+    _note_retry(session_id, f"record_events {lo}'-{hi}'")
     return len(rs)
 
 
@@ -103,6 +127,7 @@ def _job(role: str | None) -> str:
 def analyse_sub(match_id: int, team: str, minute: int, fan_team: str, session_id: str) -> str:
     sub_id = f"{match_id}-{team}-{minute}"
     subs = sql.sub_events(match_id, team, minute)
+    _note_retry(session_id, f"analyse_sub {sub_id}")
     score = sql.score_at(match_id, minute)
     opp = next((t for t in sql.teams(match_id) if t != team), "")
     goal_diff = score.get(team, 0) - score.get(opp, 0)
@@ -159,6 +184,9 @@ def analyse_sub(match_id: int, team: str, minute: int, fan_team: str, session_id
                                 "statsbomb_label": analysis["statsbomb_label"],
                                 "agrees_with_statsbomb": analysis["statsbomb_label"].lower() == v.reason,
                                 "shape": f"{analysis['shape_before']} -> {analysis['shape_after']}", "momentum": mom})
+            agree = analysis["statsbomb_label"].lower() == v.reason
+            span.score_trace(name="agrees_with_statsbomb", value=1.0 if agree else 0.0, data_type="BOOLEAN",
+                             comment=f"ours={v.reason}/{v.confidence}, statsbomb={analysis['statsbomb_label']}")
     cols = list(analysis.keys()) + ["followup"]
     ch().insert("sub_analysis", [[analysis[c] for c in analysis] + [json.dumps(extra)]], column_names=cols)
     _flush()
@@ -379,6 +407,15 @@ def write_card(workflow_id: str, match_id: int, sub_id: str, kind: str, fan_team
         text = "".join(b.text for b in msg.content if b.type == "text").strip()
         if gen:
             gen.update(output=text, usage_details={"input": msg.usage.input_tokens, "output": msg.usage.output_tokens})
+            words = len(text.split())
+            used = [j for j in JARGON if j in text.lower()]
+            gen.score(name="jargon_free", value=0.0 if used else 1.0, data_type="BOOLEAN", comment=", ".join(used) or None)
+            gen.score(name="word_count", value=float(words), data_type="NUMERIC")
+            gen.score(name="within_50_words", value=1.0 if words <= 50 else 0.0, data_type="BOOLEAN")
+            gen.score(name="needed_retry", value=1.0 if info.attempt > 1 else 0.0, data_type="BOOLEAN",
+                      comment=f"attempt {info.attempt}")
+            gen.score(name="latency_ms", value=float(latency), data_type="NUMERIC")
+            gen.score_trace(name="fell_back", value=0.0, data_type="BOOLEAN")
     _flush()
     return {"text": text, "model": getattr(msg, "model", MODEL), "input_tokens": msg.usage.input_tokens,
             "output_tokens": msg.usage.output_tokens, "latency_ms": latency, "attempt": info.attempt, "minute": minute,
@@ -387,7 +424,7 @@ def write_card(workflow_id: str, match_id: int, sub_id: str, kind: str, fan_team
 
 
 @activity.defn
-def fallback_card(match_id: int, sub_id: str, kind: str, fan_team: str) -> dict:
+def fallback_card(match_id: int, sub_id: str, kind: str, fan_team: str, session_id: str = "") -> dict:
     """Claude failed past the retry budget: plain template words from the same rules, so the fan still gets a read."""
     a = _load_analysis(match_id, sub_id)
     extra = json.loads(a["followup"] or "{}")
@@ -395,10 +432,13 @@ def fallback_card(match_id: int, sub_id: str, kind: str, fan_team: str) -> dict:
     after = extra.get("after", {})
     minute = float(after.get("minute", a["minute"])) if kind == "sub_followup" else float(a["minute"])
     text = "(Coach's having trouble, here's the basic read)\n" + msg.content[0].text
-    with _observe(sub_id, f"fallback-{sub_id}", name=f"fallback_card:{kind}", as_type="span",
+    if session_id:
+        incident(session_id, f"⚠️ Claude unavailable past retry budget: fallback card for {sub_id} ({kind})", level="ERROR")
+    with _observe(sub_id, session_id or f"fallback-{sub_id}", name=f"fallback_card:{kind}", as_type="span",
                   input={"why": "write_card exhausted retries"}, metadata={"sub_id": sub_id, "kind": kind}) as sp:
         if sp:
             sp.update(output=text, level="WARNING")
+            sp.score_trace(name="fell_back", value=1.0, data_type="BOOLEAN", comment="Claude failed past retry budget")
     _flush()
     return {"text": text, "model": "template", "input_tokens": 0, "output_tokens": 0, "latency_ms": 0, "attempt": 0,
             "minute": minute, "reason": a["reason"], "statsbomb_label": a["statsbomb_label"], "degraded": True,

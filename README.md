@@ -54,6 +54,15 @@ uv run python -m coach.feed               # print the latest coach's cards
 
 Retry policies: Claude = 5 attempts (~15 s) then fallback; ClickHouse = retry every ≤5 s for up to 2 min.
 
+## Langfuse: what's traced
+- One **session per match** (the coach workflow id): Sessions → latest.
+- One **trace per sub**: `analyse_sub` (fired rules, reason, StatsBomb label) → `write_card` generations (prompt, card, tokens, latency, attempt; failed attempts = ERROR) → `fallback_card` if Claude stayed down.
+- **Scores**: `agrees_with_statsbomb`, `jargon_free`, `word_count`, `within_50_words`, `needed_retry`, `fell_back`, `latency_ms`.
+- An **`incidents` trace per match**: kick-off, worker killed/back, ClickHouse stopped/back, "X recovered on attempt N".
+- Filter by tag `touchline-coach`.
+
+Risks, pre-flight checklist and post-mortem: `.claude/docs/premortem-postmortem.md`.
+
 ## Tests
 ```bash
 uv run pytest
