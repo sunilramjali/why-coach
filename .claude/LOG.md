@@ -37,3 +37,4 @@ Append-only. A SessionStart hook adds a `## Session <timestamp>` header each tim
 - 17:25 Title pinned top-left; phone bigger (96vh tall, up to 470px wide); 'Why Temporal' card removed; ClickHouse line added as plain text under the title.
 - 17:31 Docs refreshed for the as-built state: README (why-coach title, demo page, Claude settings, data sources), CLAUDE.md (settled table: front end, submission URL, model settings, retries, scenarios, Langfuse, player roles; run command; pkill lesson), architecture.md + data.md "As built" sections. Pushed.
 - NEXT for user: backup video, submit https://github.com/sunilramjali/why-coach by 17:45, rotate Anthropic + Langfuse keys after the event.
+- 17:33 Phone frame now real proportions (iPhone 15 393x852 ratio 0.4613, 96vh tall), rounder corners, Dynamic Island.
