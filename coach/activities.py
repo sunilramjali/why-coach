@@ -290,7 +290,8 @@ def _card_facts(a: dict, extra: dict, kind: str, fan: str) -> dict:
 
 # ---------- the coach's words ----------
 @activity.defn
-def write_card(workflow_id: str, match_id: int, sub_id: str, kind: str, fan_team: str) -> dict:
+def write_card(workflow_id: str, match_id: int, sub_id: str, kind: str, fan_team: str, fault: str = "") -> dict:
+    """fault: "" | "first" (fail attempt 1, demo Claude blip) | "all" (fail every attempt, demo long outage)."""
     info = activity.info()
     a = _load_analysis(match_id, sub_id)
     extra = json.loads(a["followup"] or "{}")
@@ -316,8 +317,10 @@ def write_card(workflow_id: str, match_id: int, sub_id: str, kind: str, fan_team
                   metadata=meta) as gen:
         t0 = time.monotonic()
         try:
-            if chaos() and info.attempt == 1:
-                raise RuntimeError("CHAOS_FAIL_FIRST_ATTEMPT: simulated Claude outage on attempt 1")
+            if (chaos() or fault == "first") and info.attempt == 1:
+                raise RuntimeError("Simulated Claude outage on attempt 1 (demo fault)")
+            if fault == "all":
+                raise RuntimeError(f"Simulated long Claude outage (demo fault), attempt {info.attempt}")
             import os
 
             if not os.getenv("ANTHROPIC_API_KEY"):
@@ -345,7 +348,26 @@ def write_card(workflow_id: str, match_id: int, sub_id: str, kind: str, fan_team
             gen.update(output=text, usage_details={"input": msg.usage.input_tokens, "output": msg.usage.output_tokens})
     _flush()
     return {"text": text, "model": getattr(msg, "model", MODEL), "input_tokens": msg.usage.input_tokens,
-            "output_tokens": msg.usage.output_tokens, "latency_ms": latency, "attempt": info.attempt, "minute": minute}
+            "output_tokens": msg.usage.output_tokens, "latency_ms": latency, "attempt": info.attempt, "minute": minute,
+            "reason": a["reason"], "statsbomb_label": a["statsbomb_label"], "degraded": False}
+
+
+@activity.defn
+def fallback_card(match_id: int, sub_id: str, kind: str, fan_team: str) -> dict:
+    """Claude failed past the retry budget: plain template words from the same rules, so the fan still gets a read."""
+    a = _load_analysis(match_id, sub_id)
+    extra = json.loads(a["followup"] or "{}")
+    msg = _template_card(a, {**extra, "verdict": a.get("verdict")}, kind)
+    after = extra.get("after", {})
+    minute = float(after.get("minute", a["minute"])) if kind == "sub_followup" else float(a["minute"])
+    text = "(Coach's having trouble, here's the basic read)\n" + msg.content[0].text
+    with _observe(sub_id, f"fallback-{sub_id}", name=f"fallback_card:{kind}", as_type="span",
+                  input={"why": "write_card exhausted retries"}, metadata={"sub_id": sub_id, "kind": kind}) as sp:
+        if sp:
+            sp.update(output=text, level="WARNING")
+    _flush()
+    return {"text": text, "model": "template", "input_tokens": 0, "output_tokens": 0, "latency_ms": 0, "attempt": 0,
+            "minute": minute, "reason": a["reason"], "statsbomb_label": a["statsbomb_label"], "degraded": True}
 
 
 def _template_card(a: dict, payload: dict, kind: str):
@@ -361,7 +383,7 @@ def _template_card(a: dict, payload: dict, kind: str):
     else:
         text = (f"🔁 {', '.join(a['players_out'])} off, {', '.join(a['players_in'])} on ({a['minute']}')\n"
                 f"{hedge} {why}.\nShape: {a['shape_before']} -> {a['shape_after']}.\n"
-                f"Right now: we're {payload['momentum']['word']}.")
+                f"Right now: {payload.get('momentum', {}).get('word', 'even')}.")
     return NS(content=[NS(type="text", text=text)], usage=NS(input_tokens=0, output_tokens=0), model="template")
 
 
@@ -374,4 +396,4 @@ def record_message(workflow_id: str, seq: int, fan_team: str, sub_id: str, kind:
     ch().insert("coach_messages", [list(row.values())], column_names=list(row.keys()))
 
 
-ALL = [match_info, record_events, analyse_sub, measure_impact, write_card, record_message]
+ALL = [match_info, record_events, analyse_sub, measure_impact, write_card, fallback_card, record_message]

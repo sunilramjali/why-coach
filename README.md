@@ -34,19 +34,25 @@ uv run python prep/load_match.py --reset   # create tables + load bench history
 
 ## Run
 ```bash
-uv run python -m coach.worker           # terminal 2
-uv run uvicorn api.main:app --port 8000 # terminal 3
-open http://localhost:8000               # phone page → press "Kick off"
-# or headless:
-uv run python -m coach.replay --start 50 --speed 60
-uv run python -m coach.feed              # print the latest coach's cards
+uv run uvicorn api.main:app --port 8000  # also starts + manages the Temporal worker
+open http://localhost:8000                # phone + demo control panel
+# headless alternative (set MANAGE_WORKER=0 for the API, run the worker yourself):
+uv run python -m coach.worker
+uv run python -m coach.replay --start 50 --speed 60 --scenario normal
+uv run python -m coach.feed               # print the latest coach's cards
 ```
 
-## The durability demo
-1. Start a replay. Wait for the 57' double-sub card.
-2. Kill the worker (Ctrl-C) while the follow-up timer is pending (visible in Temporal UI).
-3. Restart the worker. The "10 minutes on: is it working?" card still arrives.
-4. Run with `CHAOS_FAIL_FIRST_ATTEMPT=1` to see a failed + retried Claude call in Langfuse.
+## Demo scenarios (buttons beside the phone)
+| Button | What breaks | What you see |
+|---|---|---|
+| ✅ Normal match | nothing | 8 cards: 4 subs + 4 "is it working?" follow-ups |
+| 🔌 Claude blip | every card's first Claude call fails | "recovered on attempt 2" on each card; ERROR then success in Langfuse |
+| 💥 Worker crash | worker SIGKILLed at 60' while the 57' follow-up timer is pending; restarted 10 s later | follow-up still lands; timer visible in Temporal UI |
+| 🗄 ClickHouse outage | DB container stopped ~6 s around the 57' sub | data activities retry (patient policy), cards arrive late but complete |
+| ⚠️ Claude down too long | first card fails all 5 attempts | coach degrades to a basic rules-only card (amber) and the match carries on |
+| 🤔 Coach vs StatsBomb | (always) | blue note on the 70' card: our rules say fatigue, StatsBomb's label says tactical |
+
+Retry policies: Claude = 5 attempts (~15 s) then fallback; ClickHouse = retry every ≤5 s for up to 2 min.
 
 ## Tests
 ```bash

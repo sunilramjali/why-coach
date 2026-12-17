@@ -4,13 +4,19 @@ from datetime import timedelta
 
 from temporalio import workflow
 from temporalio.common import RetryPolicy
+from temporalio.exceptions import ActivityError
 from temporalio.workflow import ParentClosePolicy
 
 with workflow.unsafe.imports_passed_through():
     from coach import activities as A
 
+# Claude: strict budget (5 attempts, ~15 s), then the coach degrades to a basic card instead of waiting forever.
 RETRY = RetryPolicy(initial_interval=timedelta(seconds=1), backoff_coefficient=2.0, maximum_attempts=5)
 SHORT = dict(start_to_close_timeout=timedelta(seconds=30), retry_policy=RETRY)
+# ClickHouse: blips are transient (restart, network), so keep retrying every <=5 s for up to 2 minutes.
+DATA = dict(start_to_close_timeout=timedelta(seconds=30), schedule_to_close_timeout=timedelta(minutes=2),
+            retry_policy=RetryPolicy(initial_interval=timedelta(seconds=1), backoff_coefficient=2.0,
+                                     maximum_interval=timedelta(seconds=5), maximum_attempts=0))
 
 
 @dataclass
@@ -21,6 +27,7 @@ class ReplayInput:
     coach_id: str
     speed: float = 60.0
     start_minute: int = 50
+    scenario: str = "normal"
 
 
 @dataclass
@@ -39,6 +46,7 @@ class SubInput:
 class CoachInput:
     match_id: int
     fan_team: str
+    scenario: str = "normal"  # claude_blip -> every card fails once; claude_down -> first card fails past retries
 
 
 @dataclass
@@ -50,6 +58,9 @@ class Card:
     text: str
     attempt: int
     latency_ms: int
+    reason: str = ""
+    statsbomb_label: str = ""
+    degraded: bool = False
 
 
 @workflow.defn
@@ -63,14 +74,14 @@ class MatchReplayWorkflow:
 
     @workflow.run
     async def run(self, inp: ReplayInput) -> int:
-        info = await workflow.execute_activity(A.match_info, inp.match_id, **SHORT)
+        info = await workflow.execute_activity(A.match_info, inp.match_id, **DATA)
         groups: dict[int, list[str]] = {}
         for g in info["sub_groups"]:
             groups.setdefault(g["minute"], []).append(g["team"])
         final = info["final_minute"]
         start = max(0, min(inp.start_minute, final))
         if start > 0:  # everything before the demo start: bulk load, no timers
-            await workflow.execute_activity(A.record_events, args=[inp.match_id, 0, start - 1], **SHORT)
+            await workflow.execute_activity(A.record_events, args=[inp.match_id, 0, start - 1], **DATA)
         step = 60.0 / inp.speed  # one match-minute in real seconds
         started = 0
         t0 = workflow.now()
@@ -78,7 +89,7 @@ class MatchReplayWorkflow:
             # durable timer per match-minute, on a fixed schedule so activity time doesn't make the clock drift
             due = t0 + timedelta(seconds=(m - start + 1) * step)
             await workflow.sleep(max(due - workflow.now(), timedelta(milliseconds=1)))
-            await workflow.execute_activity(A.record_events, args=[inp.match_id, m, m], **SHORT)
+            await workflow.execute_activity(A.record_events, args=[inp.match_id, m, m], **DATA)
             self.minute = m
             for team in groups.get(m, []):  # sub group = same team + same minute -> one child
                 await workflow.start_child_workflow(
@@ -98,14 +109,14 @@ class SubstitutionWorkflow:
     @workflow.run
     async def run(self, s: SubInput) -> str:
         sub_id = await workflow.execute_activity(
-            A.analyse_sub, args=[s.match_id, s.team, s.minute, s.fan_team, s.coach_id], **SHORT)
+            A.analyse_sub, args=[s.match_id, s.team, s.minute, s.fan_team, s.coach_id], **DATA)
         coach = workflow.get_external_workflow_handle(s.coach_id)
         await coach.signal(CoachWorkflow.sub_now, {"sub_id": sub_id, "minute": s.minute})
 
         follow = min(s.minute + 10, s.final_minute)
         await workflow.sleep(timedelta(seconds=(follow - s.minute) * 60.0 / s.speed))  # durable: survives worker kill
         verdict = await workflow.execute_activity(
-            A.measure_impact, args=[s.match_id, sub_id, follow, follow == s.final_minute, s.fan_team], **SHORT)
+            A.measure_impact, args=[s.match_id, sub_id, follow, follow == s.final_minute, s.fan_team], **DATA)
         await coach.signal(CoachWorkflow.sub_followup, {"sub_id": sub_id, "minute": follow})
         return verdict
 
@@ -149,9 +160,17 @@ class CoachWorkflow:
                 return len(self.feed_items)
             self.queue.sort()  # earliest match-minute first, whatever order signals arrived in
             _, kind, sub_id = self.queue.pop(0)
-            card = await workflow.execute_activity(
-                A.write_card, args=[wf_id, c.match_id, sub_id, kind, c.fan_team], **SHORT)
+            fault = "first" if c.scenario == "claude_blip" else \
+                "all" if c.scenario == "claude_down" and not self.feed_items else ""
+            try:
+                card = await workflow.execute_activity(
+                    A.write_card, args=[wf_id, c.match_id, sub_id, kind, c.fan_team, fault], **SHORT)
+            except ActivityError:
+                # retries exhausted: degrade, don't die. The fan still gets the rules' read.
+                card = await workflow.execute_activity(
+                    A.fallback_card, args=[c.match_id, sub_id, kind, c.fan_team], **DATA)
             seq = len(self.feed_items) + 1
             await workflow.execute_activity(
-                A.record_message, args=[wf_id, seq, c.fan_team, sub_id, kind, card], **SHORT)
-            self.feed_items.append(Card(seq, sub_id, kind, card["minute"], card["text"], card["attempt"], card["latency_ms"]))
+                A.record_message, args=[wf_id, seq, c.fan_team, sub_id, kind, card], **DATA)
+            self.feed_items.append(Card(seq, sub_id, kind, card["minute"], card["text"], card["attempt"], card["latency_ms"],
+                                        card["reason"], card["statsbomb_label"], card["degraded"]))
