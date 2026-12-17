@@ -19,12 +19,18 @@ Also targeting the two open awards: **best use of ClickHouse** and **best traced
 
 Cut first if late: phone page polish → bench history (use role line only) → `measure_impact` detail.
 
-## 2-minute demo script
-1. (15s) "Every Fulham fan's asked 'why's he taking him off?' The manager knows. You don't. This coach tells you, the second it happens, right here at the Cottage." Phone frame, Fulham fan, Fulham v Arsenal 2004.
-2. (35s) Replay at 60x. 57' double sub → card lands in seconds: going for it, two strikers, McBride's a target man, momentum.
-3. (25s) 86' Ljungberg → Keown → different read: Arsenal shutting up shop. Shows it's reading the game. "Our rules agree with StatsBomb's own label on 3 of 4 subs. At 70' we say tired legs, StatsBomb says tactical: here's the trace showing exactly which signals fired." (Verified 16:12: 70' Reyes → fatigue/likely.)
-4. (30s) **Kill the worker** while the 57' follow-up timer is pending. Restart. "10 minutes on: is it working? Not yet." Show the pending timer in Temporal UI and the failed + retried call in Langfuse.
-5. (15s) "A companion has to last the whole match. Temporal keeps it alive, ClickHouse does the maths live, Langfuse shows every step."
+## 2-minute demo script (updated 17:10: buttons, visual cards, Langfuse scores)
+Setup: http://localhost:8000 full screen (phone + Demo control). Tabs ready: Temporal UI (localhost:8233), Langfuse → Sessions.
+
+1. **(15 s) Hook.** "Every Fulham fan's asked 'why's he taking him off?' The manager knows, you don't. This coach tells you the second it happens." Point at the phone: Fulham fan, Fulham v Arsenal 2004.
+2. **(30 s) 💥 Worker crash button.** At 57' the double-sub card lands: *John & McBride on*, 🧠 Tactical · Likely · going for it, mini-pitch 4-5-1 → 4-3-3 (yellow = new strikers), momentum bar. At 60' the worker is SIGKILLed: red dot, "Coach reconnecting…". "The 10-minute follow-up timer lives in Temporal, not my process." 10 s later the worker's back and the **⏱ 10-minute check** still lands: ⏳ Too early to tell, McBride 20 touches vs John 6.
+3. **(20 s) Reading the game.** Scroll to 77'/86': Arsenal add defenders, "protecting the lead / game management", extra defender on the pitch. Point at the **blue note on 70'**: "we read tired legs, StatsBomb says tactical. We agree on 3 of 4 and we show the miss."
+4. **(30 s) Langfuse.** Sessions → this match: one trace per sub, `analyse_sub` (which rules fired) → `write_card`. Open the **incidents** trace: kick-off → worker killed → worker back. Show scores: `agrees_with_statsbomb`, `jargon_free`, `needed_retry`.
+5. **(15 s) If time / if asked "what if Claude's down?"** 🔌 Claude blip → "recovered on attempt 2" on every card, ERROR → success in Langfuse. ⚠️ Claude down too long → amber basic card, match carries on.
+6. **(10 s) Close.** "A companion has to last the whole match. Temporal keeps it alive, ClickHouse does the maths live, Langfuse shows every step, and when something breaks you can see exactly what and when."
+
+Backup: 🗄 ClickHouse outage (for the ClickHouse award): DB down ~6 s, cards arrive late but complete; incidents trace shows "record_events recovered on attempt N".
+Pre-flight checklist: `.claude/docs/premortem-postmortem.md`.
 
 ## Judge's watch-outs
 - No fatigue or injury sub in this match. If asked: show the rule + unit test.
