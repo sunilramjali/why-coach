@@ -22,7 +22,7 @@ Cut first if late: phone page polish → bench history (use role line only) → 
 ## 2-minute demo script
 1. (15s) "Every Fulham fan's asked 'why's he taking him off?' The manager knows. You don't. This coach tells you, the second it happens, right here at the Cottage." Phone frame, Fulham fan, Fulham v Arsenal 2004.
 2. (35s) Replay at 60x. 57' double sub → card lands in seconds: going for it, two strikers, McBride's a target man, momentum.
-3. (25s) 86' Ljungberg → Keown → different read: Arsenal shutting up shop. Shows it's reading the game. "Our rules agree with StatsBomb's own label on every sub."
+3. (25s) 86' Ljungberg → Keown → different read: Arsenal shutting up shop. Shows it's reading the game. "Our rules agree with StatsBomb's own label on 3 of 4 subs. At 70' we say tired legs, StatsBomb says tactical: here's the trace showing exactly which signals fired." (Verified 16:12: 70' Reyes → fatigue/likely.)
 4. (30s) **Kill the worker** while the 57' follow-up timer is pending. Restart. "10 minutes on: is it working? Not yet." Show the pending timer in Temporal UI and the failed + retried call in Langfuse.
 5. (15s) "A companion has to last the whole match. Temporal keeps it alive, ClickHouse does the maths live, Langfuse shows every step."
 

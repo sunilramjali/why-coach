@@ -6,6 +6,8 @@ Built for kickoff() Hack Night (Craven Cottage) on **Temporal** (durability), **
 
 Demo match: Fulham 0-1 Arsenal, 9 May 2004 (StatsBomb open data), replayed at 60x.
 
+> No `ANTHROPIC_API_KEY`? Cards fall back to a plain template so the pipeline still runs. No Langfuse keys? Tracing is skipped.
+
 > Status: in progress. Commands below are the target; check `.claude/LOG.md` for what works right now.
 
 ## How it works
@@ -17,22 +19,27 @@ Demo match: Fulham 0-1 Arsenal, 9 May 2004 (StatsBomb open data), replayed at 60
 ## Prerequisites
 - [uv](https://docs.astral.sh/uv/) (Python 3.12 is installed by uv)
 - Temporal CLI (`brew install temporal`)
-- ClickHouse: a Cloud service **or** Docker running
+- ClickHouse: a Cloud service **or** Docker running (this Mac uses `colima start`)
 - API keys: Anthropic, Langfuse (public + secret), ClickHouse credentials
 
 ## Setup
 ```bash
 cp .env.example .env          # fill in keys
 uv sync
-temporal server start-dev     # terminal 1 — UI at http://localhost:8233
-uv run python prep/load_match.py   # StatsBomb -> ClickHouse
+temporal server start-dev --db-filename .temporal.db   # terminal 1 — UI at http://localhost:8233
+# local ClickHouse fallback (matches .env.example's Docker comment):
+docker run -d --name tc-clickhouse -p 8123:8123 -e CLICKHOUSE_PASSWORD=local clickhouse/clickhouse-server
+uv run python prep/load_match.py --reset   # create tables + load bench history
 ```
 
 ## Run
 ```bash
 uv run python -m coach.worker           # terminal 2
-uv run uvicorn api.main:app --reload    # terminal 3
+uv run uvicorn api.main:app --port 8000 # terminal 3
 open http://localhost:8000               # phone page → press "Kick off"
+# or headless:
+uv run python -m coach.replay --start 50 --speed 60
+uv run python -m coach.feed              # print the latest coach's cards
 ```
 
 ## The durability demo
