@@ -43,3 +43,12 @@ CREATE TABLE coach_messages (
 - All sub features are **SQL in ClickHouse**, not pandas: real-time window queries at the sub minute.
 - Stretch: "subs board" query (our reason vs StatsBomb label, card latency).
 
+
+## As built (schema: `coach/schema.sql`)
+- **`match_events`** adds `player_id`, `end_x`/`end_y` (end of passes and carries, used for final-third entries), `outcome` and `extra` (JSON: the replacement player for subs, formation and lineup for Starting XI and Tactical Shift). Players are stored under StatsBomb's short display name (the nickname where there is one).
+- **`sub_analysis`** uses `ReplacingMergeTree(ts)` and adds a `followup` JSON column (shape_change, flavour, score, momentum, scores, and `after` for follow-ups).
+- **`player_history`** adds `apps`. Its `position` is the role from the player's most common position in his other matches.
+- **Files:**
+  - `data/player_history.json` (27 rows) is committed, so the 37 Arsenal match files don't need to be.
+  - `data/squad_positions.json` holds squad-list roles for players with no other StatsBomb match.
+- **Rebuild:** `uv run python prep/load_match.py --rebuild <dir of StatsBomb event files> --reset`

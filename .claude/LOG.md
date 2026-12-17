@@ -35,3 +35,5 @@ Append-only. A SessionStart hook adds a `## Session <timestamp>` header each tim
 - 17:20 Demo page fits one window: title column left | phone (scales to 94vh) | panel (scrolls inside). Checked at 1440x900 and 1280x800.
 - 17:21 Added 'Why Temporal' callout under the title (user's line, humanised).
 - 17:25 Title pinned top-left; phone bigger (96vh tall, up to 470px wide); 'Why Temporal' card removed; ClickHouse line added as plain text under the title.
+- 17:31 Docs refreshed for the as-built state: README (why-coach title, demo page, Claude settings, data sources), CLAUDE.md (settled table: front end, submission URL, model settings, retries, scenarios, Langfuse, player roles; run command; pkill lesson), architecture.md + data.md "As built" sections. Pushed.
+- NEXT for user: backup video, submit https://github.com/sunilramjali/why-coach by 17:45, rotate Anthropic + Langfuse keys after the event.

@@ -35,10 +35,14 @@ Hackathon build (kickoff() Hack Night, Craven Cottage). Challenge: **"Build a co
 | LLM | Anthropic SDK, `max_retries=0` — Temporal owns retries |
 | Data | ClickHouse (Cloud via clickhou.se/london-hack, local Docker fallback) |
 | Tracing | Langfuse SDK directly. Keys in `.env`, never committed |
-| Front end | FastAPI + one HTML phone frame, polling. Local only |
-| Submission | Public GitHub repo `touchline-coach` (ask user before pushing). **No Vercel** |
+| Front end | FastAPI + one HTML page: title (left), phone with visual cards (middle), Demo control panel (right). API manages the worker subprocess. Local only |
+| Submission | Public GitHub repo **https://github.com/sunilramjali/why-coach**. **No Vercel** |
 | Infra | ClickHouse Cloud primary, Docker fallback. Langfuse Cloud. Anthropic key from hackathon credits. Keys only in `.env` (user fills it) |
-| Model | `COACH_MODEL` env, default `claude-haiku-5-5` (switch to `claude-sonnet-5-5` if wording is weak) |
+| Model | `COACH_MODEL` default `claude-haiku-5-5`, **thinking disabled + effort low** (`COACH_THINKING`, `COACH_EFFORT`); empty/refusal → retry; Claude gets curated `_card_facts`, never raw rows |
+| Retries | Claude (`write_card`): 5 attempts (~15 s) then `fallback_card`. ClickHouse activities: ≤5 s interval, unlimited attempts, 2 min schedule-to-close |
+| Demo scenarios | normal, claude_blip, worker_crash, clickhouse_outage, claude_down (+ 70' coach-vs-StatsBomb note). One match at a time |
+| Langfuse | Session per match, trace per sub, scores (agrees_with_statsbomb, jargon_free, word_count, within_50_words, needed_retry, fell_back, latency_ms), `incidents` trace per match. Claude Code plugin installed but **disabled** |
+| Player roles | Incoming role = usual position in other StatsBomb matches; else `data/squad_positions.json` (McBride, John). Never stats |
 | Replay | **One durable timer + one batched `record_events` activity per match-minute** (not per event — history size). `start_minute` input (default 50): earlier events bulk-loaded, no timers |
 | Sub grouping | A sub group closes when its match-minute batch is processed (falls out of per-minute batching) |
 | Follow-up | Fires at min(sub minute + 10, final whistle). After full time the card says "At full time: …" |
@@ -47,14 +51,14 @@ Hackathon build (kickoff() Hack Night, Craven Cottage). Challenge: **"Build a co
 
 ## Hard rules
 - Temporal: **all I/O in activities**; workflows hold only IDs; only `workflow.now()` / `workflow.sleep()` — no `time`, `random`, `datetime.now()` in workflow code.
-- Retry: initial 1s, backoff 2.0, max 5 attempts; `write_card` start_to_close 30s. `CHAOS_FAIL_FIRST_ATTEMPT=1` fails attempt 1.
+- Retry: see Retries row. Faults per run via `CoachInput.scenario` (`CHAOS_FAIL_FIRST_ATTEMPT=1` still works globally).
 - All sub features are **SQL in ClickHouse**, not pandas. ReplacingMergeTree for idempotency; read with `FINAL`.
-- Langfuse: `flush()` at the end of every activity. `session_id = workflow_id`, metadata includes `attempt`.
+- Langfuse (SDK v5: `get_client()`, `LANGFUSE_BASE_URL`): `flush()` at the end of every activity. `session_id` = coach workflow id, metadata includes `attempt`.
 - Cards: ≤ ~50 words, no jargon (no xG, PPDA, low block…), hedged reasons, human numbers, prompt forbids facts not in the `sub_analysis` JSON.
 - Never commit `.env`. Commit `data/` slices (venue wifi may die).
 - When short on time, cut in this order: phone page polish → bench history → `measure_impact` detail.
 
 ## Commands
-See `README.md` for run steps. Use `uv` (system Python is 3.9 — too old); Python 3.12.
+Run: `uv run uvicorn api.main:app --port 8000` (starts the worker too). Never `pkill -f` a pattern that appears in your own command line (use `[u]vicorn`). See `README.md` for the rest. Use `uv` (system Python is 3.9 — too old); Python 3.12.
 Installed: temporalio 1.38, anthropic 2.22, **langfuse 5.3** (check the current SDK API via docs, don't assume v2/v3 decorators).
 Workflow files import activities/clients inside `with workflow.unsafe.imports_passed_through():`.

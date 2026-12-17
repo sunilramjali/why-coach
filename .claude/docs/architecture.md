@@ -65,3 +65,22 @@ CoachWorkflow (Fulham fan)
 - `MatchReplayWorkflow(match_id, speed=60, start_minute=50)`: minutes < start_minute are loaded in one activity with no timers.
 - `SubstitutionWorkflow` follow-up: `sleep(min(10, final_minute - sub_minute) * 60/speed)`; `final_minute` passed in as input.
 - Cards for both teams' subs; the Fulham fan's `CoachWorkflow` gets signals for all of them.
+
+## As built (2026-12-17, 17:30)
+- **Activities:** `match_info`, `record_events(match_id, lo, hi, session_id)`, `analyse_sub(..., session_id)`, `measure_impact`, `write_card(..., fault)`, `fallback_card(..., session_id)` and `record_message`.
+- **Coach queue:** the coach handles the earliest match-minute first (signals carry `{sub_id, minute}`), and the page inserts each card in minute order.
+- **Replay schedule:** the replay keeps a fixed schedule counted from `workflow.now()` at the start (`t0`), so time spent in activities doesn't make it drift.
+- **`measure_impact`** raises (and so retries) until the replay has written the follow-up minute.
+- **Retry policies:**
+  - `SHORT` (Claude): 5 attempts, then the `ActivityError` is caught and `fallback_card` runs.
+  - `DATA` (ClickHouse): retries forever, at most 5 s apart, for up to 2 minutes.
+- **Card data:** a `Card` carries `reason`, `statsbomb_label`, `degraded`, and `viz` (the structured numbers the phone draws).
+- **API (`api/main.py`):**
+  - runs the worker as a child process and kills any stale workers when it starts;
+  - endpoints: `/replay?scenario=`, `/feed/{coach}`, `/events`, `/worker`, `/worker/kill` and `/worker/start`;
+  - `worker_crash` kills the worker at 60' and restarts it 10 s later;
+  - `clickhouse_outage` runs `docker stop`/`start` on `tc-clickhouse` around 55'.
+- **Langfuse:**
+  - every sub gets one trace, with a trace id derived from `session:sub_id`;
+  - each match gets one `incidents` trace (`incident()`), and `_note_retry` records "X recovered on attempt N";
+  - scores are attached to spans and generations.

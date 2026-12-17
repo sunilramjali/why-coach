@@ -1,4 +1,4 @@
-# touchline-coach ⚽
+# why-coach ⚽
 
 **"What did that sub just do?"** — a coaching companion for Fulham fans. The moment a substitution happens, it explains on your phone, in plain language: why the manager did it (tactical / fatigue / injury), how the shape changes, how the two players were doing, who's on top, and 10 match-minutes later, whether it's working.
 
@@ -8,13 +8,31 @@ Demo match: Fulham 0-1 Arsenal, 9 May 2004 (StatsBomb open data), replayed at 60
 
 > No `ANTHROPIC_API_KEY`? Cards fall back to a plain template so the pipeline still runs. No Langfuse keys? Tracing is skipped.
 
-> Status: in progress. Commands below are the target; check `.claude/LOG.md` for what works right now.
+> Status: demo-ready (kickoff() Hack Night, 17 Dec 2026). Build history: `.claude/LOG.md`.
+
+## The demo page
+http://localhost:8000: title and the ClickHouse line on the left, a phone showing the fan's feed in the middle, and the **Demo control** panel on the right (scenario buttons, worker status and kill/start buttons, a live "What's happening" log, and links to the Temporal UI and Langfuse). It fits one window.
+
+Each card on the phone is visual:
+- a heading strip: type, team and minute;
+- the players off and on, with their positions;
+- chips for the reason and how sure the coach is;
+- a before/after mini-pitch for the shape, with new players in yellow;
+- a momentum bar, Fulham blue against Arsenal red;
+- on follow-ups, a verdict badge (✅ / ⏳ / ✖) and touches bars for the new players;
+- Claude's words under "Coach says".
+
+Open an existing match with `/?coach=<coach id>&replay=<replay id>`, and add `&tall=1` to show the whole feed at once.
 
 ## How it works
 1. `MatchReplayWorkflow` replays StatsBomb events on durable timers and writes them to ClickHouse.
 2. Each sub (double subs grouped) starts a `SubstitutionWorkflow`: deterministic rules in SQL decide the reason, shape, momentum; a durable 10-minute timer triggers the follow-up.
 3. `CoachWorkflow` (the Fulham fan) has Claude turn each analysis into a short card, traced in Langfuse.
-4. The phone page polls FastAPI, which queries the coach workflow's feed.
+4. The phone page polls FastAPI, which queries the coach workflow's feed. The API also runs the worker process.
+
+**Claude settings:** `claude-haiku-5-5` with thinking off and `effort: low`, about 1.2 s per card. Claude gets a short list of plain facts (who's leading, positions, momentum in words) and never sees raw rows. An empty reply or a refusal counts as a failure and is retried. If Claude keeps failing, the coach falls back to a rules-only card.
+
+**Where facts come from:** StatsBomb open data only. A substitute's role comes from his usual position in his other 2003/04 matches. McBride and Collins John have no other matches, so their roles come from `data/squad_positions.json`, which holds squad-list positions and no stats.
 
 ## Prerequisites
 - [uv](https://docs.astral.sh/uv/) (Python 3.12 is installed by uv)
