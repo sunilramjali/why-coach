@@ -288,6 +288,39 @@ def _card_facts(a: dict, extra: dict, kind: str, fan: str) -> dict:
     return facts
 
 
+def _short(name: str) -> str:
+    return name.split()[-1] if name else name
+
+
+def _counts(shape: str) -> dict:
+    d, m, f = (int(x) for x in shape.split("-"))
+    return {"DF": d, "MD": m, "FW": f}
+
+
+def _viz(a: dict, extra: dict, kind: str, fan: str) -> dict:
+    """Structured numbers for the phone's charts (the words come from Claude, the pictures from these)."""
+    out_today, in_hist = json.loads(a["out_today"]), json.loads(a["in_history"])
+    sc = extra.get("score", {})
+    them = next((t for t in sc if t != fan), "Arsenal")
+    v = {
+        "team": a["team"], "is_us": a["team"] == fan, "fan": fan, "opp": them,
+        "off": [{"name": _short(n), "role": out_today.get(n, {}).get("role", "")} for n in a["players_out"]],
+        "on": [{"name": _short(n), "role": (in_hist.get(n, {}) or {}).get("role") or ""} for n in a["players_in"]],
+        "reason": a["reason"], "confidence": a["confidence"], "intent": extra.get("flavour") or "",
+        "shape_before": _counts(a["shape_before"]), "shape_after": _counts(a["shape_after"]),
+        "score": {"us": sc.get(fan, 0), "them": sc.get(them, 0)},
+        "momentum_then": extra.get("momentum", {}).get("value", 0), "sub_minute": a["minute"],
+    }
+    if kind == "sub_followup":
+        af = extra.get("after", {})
+        sn = af.get("score_now", {})
+        v.update(verdict=a.get("verdict") or "too early to tell", momentum_now=af.get("momentum", {}).get("value", 0),
+                 now_minute=af.get("minute"), full_time=af.get("full_time", False),
+                 score={"us": sn.get(fan, 0), "them": sn.get(them, 0)},
+                 new_players=[{"name": _short(n), **p} for n, p in af.get("new_players", {}).items()])
+    return v
+
+
 # ---------- the coach's words ----------
 @activity.defn
 def write_card(workflow_id: str, match_id: int, sub_id: str, kind: str, fan_team: str, fault: str = "") -> dict:
@@ -349,7 +382,8 @@ def write_card(workflow_id: str, match_id: int, sub_id: str, kind: str, fan_team
     _flush()
     return {"text": text, "model": getattr(msg, "model", MODEL), "input_tokens": msg.usage.input_tokens,
             "output_tokens": msg.usage.output_tokens, "latency_ms": latency, "attempt": info.attempt, "minute": minute,
-            "reason": a["reason"], "statsbomb_label": a["statsbomb_label"], "degraded": False}
+            "reason": a["reason"], "statsbomb_label": a["statsbomb_label"], "degraded": False,
+            "viz": _viz(a, extra, kind, fan_team)}
 
 
 @activity.defn
@@ -367,7 +401,8 @@ def fallback_card(match_id: int, sub_id: str, kind: str, fan_team: str) -> dict:
             sp.update(output=text, level="WARNING")
     _flush()
     return {"text": text, "model": "template", "input_tokens": 0, "output_tokens": 0, "latency_ms": 0, "attempt": 0,
-            "minute": minute, "reason": a["reason"], "statsbomb_label": a["statsbomb_label"], "degraded": True}
+            "minute": minute, "reason": a["reason"], "statsbomb_label": a["statsbomb_label"], "degraded": True,
+            "viz": _viz(a, extra, kind, fan_team)}
 
 
 def _template_card(a: dict, payload: dict, kind: str):

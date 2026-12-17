@@ -61,6 +61,7 @@ class Card:
     reason: str = ""
     statsbomb_label: str = ""
     degraded: bool = False
+    viz: dict = field(default_factory=dict)
 
 
 @workflow.defn
@@ -173,4 +174,4 @@ class CoachWorkflow:
             await workflow.execute_activity(
                 A.record_message, args=[wf_id, seq, c.fan_team, sub_id, kind, card], **DATA)
             self.feed_items.append(Card(seq, sub_id, kind, card["minute"], card["text"], card["attempt"], card["latency_ms"],
-                                        card["reason"], card["statsbomb_label"], card["degraded"]))
+                                        card["reason"], card["statsbomb_label"], card["degraded"], card.get("viz", {})))

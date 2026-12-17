@@ -29,6 +29,49 @@
   .card .meta .disagree { color:#9cc3ff; }
   .empty { color:var(--grey); text-align:center; margin-top:40%; font-size:14px; }
   footer { padding:14px; border-top:1px solid #22344f; font-size:12px; color:var(--grey); text-align:center; }
+  /* --- visual cards --- */
+  :root { --us:#338ced; --them:#e5534b; --mid:#383838; --good:#0aac23; --warn:#fbb315; --serious:#f18a59; }
+  .card { padding:0; overflow:hidden; white-space:normal; flex:none; }
+  body.tall .phone, body.tall .screen { height:auto; } body.tall main { overflow:visible; } body.tall { align-items:flex-start; }
+  .strip { display:flex; align-items:center; gap:8px; padding:8px 12px; background:#0f1f35; font-size:11px;
+           letter-spacing:.08em; text-transform:uppercase; color:#cfd8e6; }
+  .strip .kind { font-weight:700; color:#fff; }
+  .strip .tag { display:inline-flex; align-items:center; gap:5px; }
+  .strip .sw { width:8px; height:8px; border-radius:2px; display:inline-block; }
+  .strip .min { margin-left:auto; background:#fff; color:var(--navy); border-radius:6px; padding:1px 7px; font-weight:700; letter-spacing:0; }
+  .body { padding:12px 14px 12px; }
+  .title { font-size:19px; font-weight:800; line-height:1.2; }
+  .subtitle { font-size:13px; color:#aab4c4; margin-top:2px; }
+  .players { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:10px; }
+  .pcol { background:#0f1f35; border-radius:10px; padding:7px 9px; font-size:13px; }
+  .pcol .h { font-size:10px; letter-spacing:.1em; color:#8a94a6; margin-bottom:3px; }
+  .pcol .r { color:#8a94a6; font-size:11px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
+  .chip { font-size:12px; padding:3px 9px; border-radius:999px; background:#22344f; }
+  .chip.strong { background:#fff; color:var(--navy); font-weight:700; }
+  .sect { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:#8a94a6; margin:12px 0 5px; }
+  .pitches { display:flex; align-items:center; gap:8px; }
+  .pitch { flex:1; background:#13432a; border:1px solid #2a6b47; border-radius:8px; padding:6px 4px; }
+  .pitch .row { display:flex; justify-content:center; gap:5px; height:14px; align-items:center; }
+  .pitch .dot { width:9px; height:9px; border-radius:50%; background:#fff; box-shadow:0 0 0 2px #13432a; }
+  .pitch .dot.new { background:var(--warn); }
+  .pitch .cap { text-align:center; font-size:11px; color:#cfe8d8; margin-top:3px; }
+  .arrow { color:#8a94a6; font-size:16px; }
+  .mom { margin-bottom:6px; }
+  .mom .lab { display:flex; justify-content:space-between; font-size:11px; color:#aab4c4; margin-bottom:3px; }
+  .mom .bar { position:relative; height:12px; background:var(--mid); border-radius:6px; overflow:hidden; }
+  .mom .fill { position:absolute; top:0; bottom:0; }
+  .mom .mid { position:absolute; left:50%; top:-2px; bottom:-2px; width:2px; background:#8a94a6; }
+  .mom .word { font-size:12px; margin-top:3px; }
+  .verdict { display:inline-flex; align-items:center; gap:8px; font-size:17px; font-weight:800; padding:6px 12px;
+             border-radius:10px; color:#0b0b0b; margin-top:2px; }
+  .hbar { display:grid; grid-template-columns:70px 1fr 28px; align-items:center; gap:6px; font-size:12px; margin:3px 0; }
+  .hbar .track { height:8px; background:#22344f; border-radius:4px; overflow:hidden; }
+  .hbar .val { height:100%; border-radius:0 4px 4px 0; }
+  .take { margin-top:12px; border-top:1px solid #22344f; padding-top:9px; }
+  .take .h { font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:#8a94a6; margin-bottom:4px; }
+  .take p { margin:3px 0; font-size:14px; line-height:1.35; }
+  .card .meta { padding:0 14px 10px; margin-top:0; }
   @keyframes pop { from { transform:translateY(8px); opacity:0 } to { transform:none; opacity:1 } }
 
   .panel { width:380px; background:#fff; border-radius:20px; padding:20px; box-shadow:0 10px 30px rgba(0,0,0,.12); color:#1b2433; }
@@ -115,14 +158,84 @@ function renderEvents(d) {
 }
 async function refreshEvents() { renderEvents(await fetch("/events").then((r) => r.json())); }
 setInterval(() => { if (!coach) refreshEvents(); }, 1500); refreshEvents();
+// open an existing match: /?coach=<coach workflow id>&replay=<replay workflow id>
+const qs = new URLSearchParams(location.search);
+if (qs.get("tall")) document.body.classList.add("tall");
+if (qs.get("coach")) { coach = qs.get("coach"); replay = qs.get("replay"); timer = setInterval(poll, 1000); poll(); }
+
+const ROLE = { FW: "striker", MD: "midfielder", DF: "defender", GK: "keeper" };
+const REASON = { tactical: ["🧠", "Tactical"], fatigue: ["🔋", "Tired legs"], injury: ["🩹", "Could be a knock"] };
+const VERDICT = { "it's working": ["var(--good)", "✅", "It's working"], "too early to tell": ["var(--warn)", "⏳", "Too early to tell"],
+                  "not yet": ["var(--serious)", "✖", "Not yet"] };
+const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
+const names = (ps) => ps.map((p) => p.name).join(" & ");
+
+function momentumBar(value, label, v) {
+  // diverging: our side fills left in our colour, theirs fills right in theirs; grey = nothing
+  const w = Math.min(Math.abs(value), 100) / 2;
+  const fill = value >= 0 ? `left:${50 - w}%;width:${w}%;background:var(--us)` : `left:50%;width:${w}%;background:var(--them)`;
+  const word = value >= 20 ? `We're on top` : value <= -20 ? `${v.opp} on top` : "Fairly even";
+  return `<div class="mom" title="${label}: ${word} (passes, attacks into the final third and shots over the last 10 minutes)">
+    <div class="lab"><span>◀ ${esc(v.fan)}</span><span>${label}</span><span>${esc(v.opp)} ▶</span></div>
+    <div class="bar"><div class="fill" style="${fill}"></div><div class="mid"></div></div>
+    <div class="word">${word}</div></div>`;
+}
+
+function pitch(shape, cap, changed) {
+  const row = (n, role) => `<div class="row" title="${n} ${ROLE[role]}${n === 1 ? "" : "s"}">` +
+    Array.from({ length: n }, (_, i) => `<span class="dot${changed[role] > 0 && i >= n - changed[role] ? " new" : ""}"></span>`).join("") + "</div>";
+  return `<div class="pitch">${row(shape.FW, "FW")}${row(shape.MD, "MD")}${row(shape.DF, "DF")}
+    <div class="cap">${cap} ${shape.DF}-${shape.MD}-${shape.FW}</div></div>`;
+}
+
+function renderCard(c) {
+  const v = c.viz || {};
+  const lines = c.text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const take = (lines.length > 1 ? lines.slice(1) : lines).map((l) => `<p>${esc(l.replace(/^[-•]\s*/, ""))}</p>`).join("");
+  const teamCol = v.is_us ? "var(--us)" : "var(--them)";
+  const who = v.is_us ? "Us" : esc(v.team || "");
+  if (!v.off) return `<div class="body"><div class="take">${take}</div></div>`;
+  if (c.kind === "sub_followup") {
+    const [col, icon, word] = VERDICT[v.verdict] || VERDICT["too early to tell"];
+    const max = Math.max(1, ...v.new_players.map((p) => p.touches));
+    const bars = v.new_players.map((p) => `<div class="hbar" title="${esc(p.name)}: ${p.touches} touches, ${p.shots} shots, ${p.box_passes} passes into the box">
+        <span>${esc(p.name)}</span><div class="track"><div class="val" style="width:${p.touches / max * 100}%;background:${teamCol}"></div></div><span>${p.touches}</span></div>`).join("");
+    return `<div class="strip"><span class="kind">${v.full_time ? "🏁 Full time check" : "⏱ 10-minute check"}</span>
+        <span class="tag"><span class="sw" style="background:${teamCol}"></span>${who}</span><span class="min">${c.minute}'</span></div>
+      <div class="body">
+        <div class="subtitle">Is ${v.is_us ? "our" : esc(v.team) + "'s"} ${v.sub_minute}' change working?</div>
+        <div class="verdict" style="background:${col}">${icon} ${word}</div>
+        <div class="sect">Who's on top</div>
+        ${momentumBar(v.momentum_then, `at ${v.sub_minute}'`, v)}${momentumBar(v.momentum_now, `now ${v.now_minute}'`, v)}
+        <div class="sect">New players' touches since coming on</div>${bars}
+        <div class="take"><div class="h">Coach says</div>${take}</div></div>`;
+  }
+  const [ri, rw] = REASON[v.reason] || ["", v.reason];
+  const d = { FW: v.shape_after.FW - v.shape_before.FW, MD: v.shape_after.MD - v.shape_before.MD, DF: v.shape_after.DF - v.shape_before.DF };
+  const changed = d.FW || d.MD || d.DF;
+  const playerList = (ps, arrow) => ps.map((p) => `<div>${arrow} ${esc(p.name)} <span class="r">${ROLE[p.role] || ""}</span></div>`).join("");
+  return `<div class="strip"><span class="kind">🔁 Substitution</span>
+      <span class="tag"><span class="sw" style="background:${teamCol}"></span>${who}</span><span class="min">${c.minute}'</span></div>
+    <div class="body">
+      <div class="title">${esc(names(v.on))} on</div>
+      <div class="subtitle">for ${esc(names(v.off))} · ${esc(v.fan)} ${v.score.us}-${v.score.them} ${esc(v.opp)}</div>
+      <div class="players"><div class="pcol"><div class="h">OFF</div>${playerList(v.off, "🔻")}</div>
+        <div class="pcol"><div class="h">ON</div>${playerList(v.on, "🔺")}</div></div>
+      <div class="chips"><span class="chip strong">${ri} ${rw}</span><span class="chip">${v.confidence === "likely" ? "Likely" : "Possibly"}</span>
+        ${v.intent ? `<span class="chip">${esc(v.intent)}</span>` : ""}</div>
+      ${changed ? `<div class="sect">Shape change (yellow = new)</div>
+        <div class="pitches">${pitch(v.shape_before, "Before", {})}<span class="arrow">➜</span>${pitch(v.shape_after, "After", d)}</div>` : ""}
+      <div class="sect">Who's on top right now</div>${momentumBar(v.momentum_then, "last 10 min", v)}
+      <div class="take"><div class="h">Coach says</div>${take}</div></div>`;
+}
 
 function addCard(c) {
   const el = document.createElement("div");
   el.className = "card" + (c.kind === "sub_followup" ? " followup" : "") + (c.degraded ? " degraded" : "");
-  el.textContent = c.text;
+  el.innerHTML = renderCard(c);
   const meta = document.createElement("div");
   meta.className = "meta";
-  let m = `${c.minute}'` + (c.degraded ? " · basic card (Claude unavailable)" : ` · ${c.latency_ms} ms`);
+  let m = c.degraded ? "basic card (Claude unavailable)" : `written in ${c.latency_ms} ms`;
   if (c.attempt > 1) m += ` · <span class="retry">recovered on attempt ${c.attempt}</span>`;
   if (c.kind === "sub_now" && c.statsbomb_label && c.statsbomb_label.toLowerCase() !== c.reason)
     m += ` · <span class="disagree">we read ${c.reason}, StatsBomb says ${c.statsbomb_label.toLowerCase()}</span>`;
