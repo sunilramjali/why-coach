@@ -84,3 +84,4 @@ CoachWorkflow (Fulham fan)
   - every sub gets one trace, with a trace id derived from `session:sub_id`;
   - each match gets one `incidents` trace (`incident()`), and `_note_retry` records "X recovered on attempt N";
   - scores are attached to spans and generations.
+- **Pause/play:** the API sends `pause`/`resume` signals to `MatchReplayWorkflow`. The replay waits, then shifts its schedule by the time it was paused. It sends each waiting sub workflow a `tick(minute)` every minute, and a sub waits for `match_minute >= follow` after its durable timer, so follow-ups never run ahead of a paused match. Pause and play also appear in the incidents trace.

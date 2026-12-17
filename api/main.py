@@ -29,7 +29,7 @@ LOG_FILE = ROOT / ".worker.log"
 worker: subprocess.Popen | None = None
 events: list[dict] = []  # demo timeline shown in the control panel
 t0 = time.monotonic()
-session = {"coach_id": "", "started": 0.0}  # current match, so incidents land in its Langfuse session
+session = {"coach_id": "", "replay_id": "", "started": 0.0}  # current match, so incidents land in its Langfuse session
 
 
 def log(msg: str, trace: bool = False, **detail) -> None:
@@ -160,13 +160,31 @@ async def replay(start_minute: int = START_MINUTE, speed: float = SPEED, scenari
     except Exception as e:  # Temporal server down etc.
         log(f"❌ could not start match: {type(e).__name__}: {e}")
         raise HTTPException(503, f"could not start match: {e}")
-    session.update(coach_id=r["coach_id"], started=time.monotonic())
+    session.update(coach_id=r["coach_id"], replay_id=r["replay_id"], started=time.monotonic())
     log(f"▶️ kick off from {start_minute}': {SCENARIOS[scenario]}", trace=True, scenario=scenario)
     if scenario == "worker_crash":
         asyncio.create_task(_crash_worker(start_minute, speed))
     elif scenario == "clickhouse_outage":
         asyncio.create_task(_clickhouse_outage(start_minute, speed))
     return r
+
+
+@app.post("/pause")
+async def pause():
+    if not session["replay_id"]:
+        raise HTTPException(400, "no match running")
+    await (await client()).get_workflow_handle(session["replay_id"]).signal("pause")
+    log("⏸ match paused (signal to the replay workflow)", trace=True)
+    return {"paused": True}
+
+
+@app.post("/resume")
+async def resume():
+    if not session["replay_id"]:
+        raise HTTPException(400, "no match running")
+    await (await client()).get_workflow_handle(session["replay_id"]).signal("resume")
+    log("▶️ match resumed", trace=True)
+    return {"paused": False}
 
 
 @app.get("/")
@@ -186,9 +204,12 @@ async def feed(coach_id: str, replay_id: str | None = None):
     if replay_id:
         try:
             minute = await c.get_workflow_handle(replay_id).query("current_minute")
+            paused = await c.get_workflow_handle(replay_id).query("is_paused")
         except Exception:
-            minute = None
-    return {"cards": cards, "minute": minute, **status}
+            minute, paused = None, False
+    else:
+        paused = False
+    return {"cards": cards, "minute": minute, "paused": paused, **status}
 
 
 @app.get("/events")

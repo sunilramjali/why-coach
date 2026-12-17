@@ -162,6 +162,9 @@
   <button data-s="claude_down">⚠️ Claude down too long<small>First card fails all 5 attempts (~15 s), coach degrades to a basic card</small></button>
   <button disabled>🤔 Coach vs StatsBomb<small>Every run: the blue note on the 70' card. Our rules say tired legs, StatsBomb says tactical</small></button>
 
+  <div class="group">Match</div>
+  <button id="pause" style="text-align:center">⏸ Pause</button>
+
   <div class="group"><span class="dot" id="wdot"></span>Worker <span id="wtxt">–</span></div>
   <div class="row">
     <button id="kill">💥 Kill worker</button>
@@ -184,6 +187,15 @@ const $ = (id) => document.getElementById(id);
 document.querySelectorAll("button[data-s]").forEach((b) => b.onclick = () => kickoff(b.dataset.s));
 $("kill").onclick = () => fetch("/worker/kill", { method: "POST" }).then(refreshEvents);
 $("restart").onclick = () => fetch("/worker/start", { method: "POST" }).then(refreshEvents);
+let paused = false;
+$("pause").onclick = async () => {
+  const res = await fetch(paused ? "/resume" : "/pause", { method: "POST" });
+  if (res.ok) { paused = !paused; showPause(); refreshEvents(); }
+};
+function showPause() {
+  $("pause").textContent = paused ? "▶️ Play" : "⏸ Pause";
+  if (paused) { $("status").className = "status down"; $("status").textContent = "⏸ Paused"; }
+}
 
 const scenarioButtons = () => document.querySelectorAll("button[data-s]");
 function lock(on) { scenarioButtons().forEach((b) => b.disabled = on); }
@@ -306,6 +318,8 @@ async function poll() {
     $("status").className = "status";
     $("status").textContent = "9 May 2004 · replay · you're a Fulham fan";
     if (d.minute !== null) $("clock").textContent = `${d.minute}'`;
+    if (typeof d.paused === "boolean" && d.paused !== paused) { paused = d.paused; }
+    showPause();
     if (d.cards.length && !seen.size) $("feed").innerHTML = "";
     for (const c of d.cards) if (!seen.has(c.seq)) { seen.add(c.seq); addCard(c); }
     if (d.cards.length >= 8) lock(false);  // match finished: allow the next scenario

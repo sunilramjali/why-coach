@@ -68,10 +68,24 @@ class Card:
 class MatchReplayWorkflow:
     def __init__(self) -> None:
         self.minute = 0
+        self.paused = False
+        self.children: list[tuple[str, int]] = []  # (child workflow id, follow-up minute) still waiting
 
     @workflow.query
     def current_minute(self) -> int:
         return self.minute
+
+    @workflow.query
+    def is_paused(self) -> bool:
+        return self.paused
+
+    @workflow.signal
+    def pause(self) -> None:
+        self.paused = True
+
+    @workflow.signal
+    def resume(self) -> None:
+        self.paused = False
 
     @workflow.run
     async def run(self, inp: ReplayInput) -> int:
@@ -88,15 +102,28 @@ class MatchReplayWorkflow:
         t0 = workflow.now()
         for m in range(start, final + 1):
             # durable timer per match-minute, on a fixed schedule so activity time doesn't make the clock drift
+            if self.paused:  # match clock stops; shift the schedule by however long we were paused
+                stopped = workflow.now()
+                await workflow.wait_condition(lambda: not self.paused)
+                t0 += workflow.now() - stopped
             due = t0 + timedelta(seconds=(m - start + 1) * step)
             await workflow.sleep(max(due - workflow.now(), timedelta(milliseconds=1)))
             await workflow.execute_activity(A.record_events, args=[inp.match_id, m, m, inp.coach_id], **DATA)
             self.minute = m
+            for cid, follow in list(self.children):  # tell waiting subs the match clock moved on
+                try:
+                    await workflow.get_external_workflow_handle(cid).signal(SubstitutionWorkflow.tick, m)
+                except Exception:
+                    pass
+                if m >= follow:
+                    self.children.remove((cid, follow))
             for team in groups.get(m, []):  # sub group = same team + same minute -> one child
+                cid = f"{inp.run}-sub-{inp.match_id}-{team}-{m}"
+                self.children.append((cid, min(m + 10, final)))
                 await workflow.start_child_workflow(
                     SubstitutionWorkflow.run,
                     SubInput(inp.run, inp.match_id, team, m, inp.fan_team, inp.coach_id, inp.speed, final),
-                    id=f"{inp.run}-sub-{inp.match_id}-{team}-{m}",
+                    id=cid,
                     parent_close_policy=ParentClosePolicy.ABANDON,
                 )
                 started += 1
@@ -107,8 +134,16 @@ class MatchReplayWorkflow:
 
 @workflow.defn
 class SubstitutionWorkflow:
+    def __init__(self) -> None:
+        self.match_minute = 0
+
+    @workflow.signal
+    def tick(self, minute: int) -> None:
+        self.match_minute = max(self.match_minute, minute)
+
     @workflow.run
     async def run(self, s: SubInput) -> str:
+        self.match_minute = max(self.match_minute, s.minute)
         sub_id = await workflow.execute_activity(
             A.analyse_sub, args=[s.match_id, s.team, s.minute, s.fan_team, s.coach_id], **DATA)
         coach = workflow.get_external_workflow_handle(s.coach_id)
@@ -116,6 +151,7 @@ class SubstitutionWorkflow:
 
         follow = min(s.minute + 10, s.final_minute)
         await workflow.sleep(timedelta(seconds=(follow - s.minute) * 60.0 / s.speed))  # durable: survives worker kill
+        await workflow.wait_condition(lambda: self.match_minute >= follow)  # match paused? wait for the clock
         verdict = await workflow.execute_activity(
             A.measure_impact, args=[s.match_id, sub_id, follow, follow == s.final_minute, s.fan_team], **DATA)
         await coach.signal(CoachWorkflow.sub_followup, {"sub_id": sub_id, "minute": follow})
