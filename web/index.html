@@ -24,6 +24,24 @@
   .apptitle .stack span { font-size:11px; font-weight:600; color:#0b1a2e; background:rgba(255,255,255,.7);
                           border:1px solid rgba(11,26,46,.1); border-radius:999px; padding:3px 10px; }
   .apptitle .rule { width:64px; height:3px; border-radius:3px; margin:12px auto 0; background:linear-gradient(90deg,#0b1a2e,#cc0000); }
+
+  /* fit the whole demo in one window: title | phone | panel */
+  html, body { height:100%; overflow:hidden; }
+  body { padding:2vh 24px; }
+  .stage { gap:32px; height:96vh; align-items:center; }
+  .apptitle { text-align:left; width:300px; margin:0; flex:none; }
+  .apptitle .kicker { margin:0; }
+  .apptitle h1 { justify-content:flex-start; font-size:50px; flex-wrap:nowrap; gap:8px; white-space:nowrap; }
+  .apptitle h1 .ball { font-size:38px; }
+  .apptitle .kicker { white-space:nowrap; letter-spacing:.12em; font-size:10px; }
+  .apptitle .stack { justify-content:flex-start; flex-wrap:wrap; }
+  .apptitle .rule { margin:14px 0 0; }
+  .phone { height:min(780px, 94vh); width:min(390px, calc(min(780px, 94vh) / 2)); }
+  .panel { max-height:94vh; overflow-y:auto; padding:16px; }
+  .panel button { padding:8px 11px; margin-bottom:5px; }
+  .group { margin:10px 0 5px; }
+  @media (max-width: 1300px) { .stage { gap:24px; } .apptitle { width:270px; } .apptitle h1 { font-size:44px; } .apptitle h1 .ball { font-size:32px; } }
+  body.tall, body.tall html { overflow:visible; height:auto; } body.tall .stage { height:auto; }
   @keyframes spin { to { transform:rotate(360deg) } }
   .phone { width:390px; height:780px; border-radius:48px; background:#111; padding:14px; flex:none;
            box-shadow:0 30px 60px rgba(0,0,0,.35); }
@@ -103,11 +121,12 @@
   .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:#bbb; margin-right:6px; }
   .dot.up { background:var(--green); } .dot.down { background:var(--red); }
   .log { font-family:ui-monospace,Menlo,monospace; font-size:11px; background:#0b1a2e; color:#cfd8e6; border-radius:10px;
-         padding:10px; height:110px; overflow-y:auto; white-space:pre-wrap; }
+         padding:10px; height:90px; overflow-y:auto; white-space:pre-wrap; }
   .links { font-size:12px; margin-top:10px; } .links a { color:#2856c7; margin-right:10px; }
 </style>
 </head>
 <body>
+<div class="stage">
 <div class="apptitle">
   <div class="kicker">kickoff() Hack Night · Craven Cottage</div>
   <h1><span class="ball">⚽</span><span class="word">why<span class="dash">-</span>coach</span></h1>
@@ -115,7 +134,6 @@
   <div class="stack"><span>Temporal</span><span>ClickHouse</span><span>Langfuse</span><span>Claude</span></div>
   <div class="rule"></div>
 </div>
-<div class="stage">
 <div class="phone"><div class="screen">
   <header>
     <div class="club">Why Coach · Craven Cottage</div>

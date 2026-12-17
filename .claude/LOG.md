@@ -32,3 +32,4 @@ Append-only. A SessionStart hook adds a `## Session <timestamp>` header each tim
 - 17:10 Updated 2-minute demo script (plan-and-demo.md + README) for buttons, visual cards, Langfuse scores/incidents. Running demo already on latest code (API restarted 17:06).
 - 17:13 Added 'why-coach' title + tagline above the demo page; log box shorter to fit 960px screens.
 - 17:16 Styled title: event kicker pill, spinning ⚽, gradient 'why-coach' with red dash, italic tagline, tech pills, accent rule.
+- 17:20 Demo page fits one window: title column left | phone (scales to 94vh) | panel (scrolls inside). Checked at 1440x900 and 1280x800.
