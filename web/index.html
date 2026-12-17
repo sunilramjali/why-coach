@@ -10,10 +10,21 @@
   body { margin:0; min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#d9dde3;
          font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; padding:20px; }
   .stage { display:flex; gap:40px; align-items:center; justify-content:center; }
-  .apptitle { text-align:center; margin-bottom:18px; color:#0b1a2e; }
-  .apptitle h1 { margin:0; font-size:40px; font-weight:900; letter-spacing:-.02em; }
-  .apptitle h1 span { color:#cc0000; }
-  .apptitle p { margin:4px 0 0; font-size:15px; color:#4a5568; }
+  .apptitle { text-align:center; margin-bottom:22px; color:#0b1a2e; }
+  .apptitle .kicker { display:block; width:fit-content; margin:0 auto; font-size:11px; font-weight:700; letter-spacing:.22em; text-transform:uppercase;
+                      color:#cc0000; background:#fff; border-radius:999px; padding:4px 12px; box-shadow:0 2px 8px rgba(0,0,0,.06); }
+  .apptitle h1 { margin:10px 0 0; font-size:56px; font-weight:900; letter-spacing:-.045em; line-height:1.05;
+                 display:flex; align-items:center; justify-content:center; gap:12px; }
+  .apptitle h1 .ball { font-size:44px; display:inline-block; animation:spin 6s linear infinite; }
+  .apptitle h1 .word { background:linear-gradient(120deg,#0b1a2e 0%,#2a5591 60%,#0b1a2e 100%); -webkit-background-clip:text;
+                       background-clip:text; color:transparent; }
+  .apptitle h1 .dash { color:#cc0000; -webkit-text-fill-color:#cc0000; }
+  .apptitle .tag { margin:8px 0 0; font-size:17px; font-style:italic; color:#33415c; }
+  .apptitle .stack { display:flex; gap:6px; justify-content:center; margin-top:10px; }
+  .apptitle .stack span { font-size:11px; font-weight:600; color:#0b1a2e; background:rgba(255,255,255,.7);
+                          border:1px solid rgba(11,26,46,.1); border-radius:999px; padding:3px 10px; }
+  .apptitle .rule { width:64px; height:3px; border-radius:3px; margin:12px auto 0; background:linear-gradient(90deg,#0b1a2e,#cc0000); }
+  @keyframes spin { to { transform:rotate(360deg) } }
   .phone { width:390px; height:780px; border-radius:48px; background:#111; padding:14px; flex:none;
            box-shadow:0 30px 60px rgba(0,0,0,.35); }
   .screen { width:100%; height:100%; border-radius:36px; background:var(--navy); color:var(--white);
@@ -98,8 +109,11 @@
 </head>
 <body>
 <div class="apptitle">
-  <h1>why<span>-</span>coach</h1>
-  <p>"What did that sub just do?" A live coaching companion for Fulham fans · Temporal · ClickHouse · Langfuse · Claude</p>
+  <div class="kicker">kickoff() Hack Night · Craven Cottage</div>
+  <h1><span class="ball">⚽</span><span class="word">why<span class="dash">-</span>coach</span></h1>
+  <p class="tag">"What did that sub just do?" Your live coaching companion, for Fulham fans</p>
+  <div class="stack"><span>Temporal</span><span>ClickHouse</span><span>Langfuse</span><span>Claude</span></div>
+  <div class="rule"></div>
 </div>
 <div class="stage">
 <div class="phone"><div class="screen">
