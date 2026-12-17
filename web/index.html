@@ -64,7 +64,8 @@ async function poll() {
     $("status").textContent = "9 May 2004 · replay · you're a Fulham fan";
     if (d.minute !== null) $("clock").textContent = `${d.minute}'`;
     if (d.cards.length && !seen) $("feed").innerHTML = "";
-    for (const c of d.cards.slice(seen)) {
+    const fresh = d.cards.slice(seen).sort((a, b) => a.minute - b.minute);
+    for (const c of fresh) {
       const el = document.createElement("div");
       el.className = "card" + (c.kind === "sub_followup" ? " followup" : "");
       el.textContent = c.text;

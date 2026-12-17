@@ -100,13 +100,13 @@ class SubstitutionWorkflow:
         sub_id = await workflow.execute_activity(
             A.analyse_sub, args=[s.match_id, s.team, s.minute, s.fan_team, s.coach_id], **SHORT)
         coach = workflow.get_external_workflow_handle(s.coach_id)
-        await coach.signal(CoachWorkflow.sub_now, sub_id)
+        await coach.signal(CoachWorkflow.sub_now, {"sub_id": sub_id, "minute": s.minute})
 
         follow = min(s.minute + 10, s.final_minute)
         await workflow.sleep(timedelta(seconds=(follow - s.minute) * 60.0 / s.speed))  # durable: survives worker kill
         verdict = await workflow.execute_activity(
             A.measure_impact, args=[s.match_id, sub_id, follow, follow == s.final_minute, s.fan_team], **SHORT)
-        await coach.signal(CoachWorkflow.sub_followup, sub_id)
+        await coach.signal(CoachWorkflow.sub_followup, {"sub_id": sub_id, "minute": follow})
         return verdict
 
 
@@ -115,17 +115,17 @@ class CoachWorkflow:
     """One per fan. Turns analyses into cards, in arrival order."""
 
     def __init__(self) -> None:
-        self.queue: list[tuple[str, str]] = []
+        self.queue: list[tuple[int, str, str]] = []  # (minute, kind, sub_id)
         self.feed_items: list[Card] = []
         self.expected: int | None = None
 
     @workflow.signal
-    def sub_now(self, sub_id: str) -> None:
-        self.queue.append(("sub_now", sub_id))
+    def sub_now(self, item: dict) -> None:
+        self.queue.append((item["minute"], "sub_now", item["sub_id"]))
 
     @workflow.signal
-    def sub_followup(self, sub_id: str) -> None:
-        self.queue.append(("sub_followup", sub_id))
+    def sub_followup(self, item: dict) -> None:
+        self.queue.append((item["minute"], "sub_followup", item["sub_id"]))
 
     @workflow.signal
     def full_time(self, expected_cards: int) -> None:
@@ -147,7 +147,8 @@ class CoachWorkflow:
                 lambda: bool(self.queue) or (self.expected is not None and len(self.feed_items) >= self.expected))
             if not self.queue:
                 return len(self.feed_items)
-            kind, sub_id = self.queue.pop(0)
+            self.queue.sort()  # earliest match-minute first, whatever order signals arrived in
+            _, kind, sub_id = self.queue.pop(0)
             card = await workflow.execute_activity(
                 A.write_card, args=[wf_id, c.match_id, sub_id, kind, c.fan_team], **SHORT)
             seq = len(self.feed_items) + 1

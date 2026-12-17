@@ -21,9 +21,9 @@ def lf():
         import os
 
         if os.getenv("LANGFUSE_PUBLIC_KEY") and os.getenv("LANGFUSE_SECRET_KEY"):
-            from langfuse import Langfuse
+            from langfuse import get_client  # v5: reads LANGFUSE_PUBLIC_KEY / SECRET_KEY / BASE_URL
 
-            _lf = Langfuse()
+            _lf = get_client()
         else:
             _lf = False
     return _lf or None
@@ -214,32 +214,102 @@ def measure_impact(match_id: int, sub_id: str, followup_minute: int, full_time: 
     return verdict
 
 
+REASON_WORDS = {
+    ("tactical", "likely"): "looks like a tactical change", ("tactical", "possibly"): "probably a tactical change",
+    ("fatigue", "likely"): "looks like tired legs", ("fatigue", "possibly"): "could be tired legs",
+    ("injury", "likely"): "could be a knock", ("injury", "possibly"): "could be a knock, but that's a guess",
+}
+
+
+def _side(team: str, fan: str) -> str:
+    return "we" if team == fan else team
+
+
+def _card_facts(a: dict, extra: dict, kind: str, fan: str) -> dict:
+    """Curated, human-sized facts for the card. No raw scores/indices: Claude can't misread what it never sees."""
+    team, opp = a["team"], next((t for t in extra.get("score", {}) if t != a["team"]), "the other side")
+    them = opp if team == fan else team
+    sc = extra.get("score", {})
+    us_g, them_g = sc.get(fan, 0), sc.get(them, 0)
+    hi, lo = max(us_g, them_g), min(us_g, them_g)
+    score = f"we're {hi}-{lo} {'up' if us_g > them_g else 'down'}" if us_g != them_g else f"it's {us_g}-{them_g}"
+    mom = extra.get("momentum", {}).get("value", 0)
+    right_now = "we're on top" if mom >= 20 else f"{them} are on top" if mom <= -20 else "it's fairly even"
+    off_today = {}
+    for name, r in json.loads(a["out_today"]).items():
+        e, l = r["actions_per_10_first_30"], r["actions_per_10_last_15"]
+        trend = "had gone quiet compared with early on" if e and l <= 0.7 * e else \
+            "was busier than early on" if l >= 1.2 * e else "was about as involved as early on"
+        won, total = (int(x) for x in r["duels_last_15"].replace("won ", "").split(" of "))
+        f = {"position": {"FW": "striker", "MD": "midfielder", "DF": "defender", "GK": "goalkeeper"}.get(r["role"], "player"),
+             "today": trend}
+        if total >= 3:
+            f["battles_last_15_min"] = f"won {won} of {total}"
+        off_today[name] = f
+    on = {}
+    for name, h in json.loads(a["in_history"]).items():
+        role = {"FW": "striker", "MD": "midfielder", "DF": "defender"}.get(h.get("role") or "", "unknown position")
+        on[name] = {"position": role, "bench_record": h["bench_record_this_season"]}
+        if "job" in h:
+            on[name]["job"] = h["job"]
+    facts = {
+        "minute": a["minute"], "change_made_by": _side(team, fan), "players_off": list(a["players_out"]),
+        "players_on": list(a["players_in"]), "score_then": score,
+        "leading_team": (fan if us_g > them_g else them) + f" lead {hi}-{lo}" if us_g != them_g else "level",
+        "team_making_change_is": ("winning" if (us_g > them_g) == (team == fan) else "losing") if us_g != them_g else "level",
+        "reason": REASON_WORDS[(a["reason"], a["confidence"])], "intent": extra.get("flavour") or None,
+        "shape_change": extra.get("shape_change"), "right_now": right_now,
+        "players_off_today": off_today, "players_coming_on": on,
+    }
+    if kind == "sub_followup":
+        af = extra.get("after", {})
+        d = af.get("momentum_change_for_subbing_team", 0)
+        who = "us" if team == fan else team
+        swing = f"swung towards {who}" if d >= 15 else f"swung away from {who}" if d <= -15 else "about the same"
+        new = {}
+        for n, p in af.get("new_players", {}).items():
+            bits = [f"{p['touches']} touches"]
+            if p["shots"]:
+                bits.append(f"{p['shots']} shots")
+            if p["box_passes"]:
+                bits.append(f"{p['box_passes']} passes into the box")
+            new[n] = ", ".join(bits)
+        facts["followup"] = {
+            "verdict_for_" + ("us" if team == fan else team): a.get("verdict"),
+            "goals_since": f"{af.get('goals_for_subbing_team_since', 0)} for {who}, {af.get('goals_against_since', 0)} against",
+            "momentum_since_change": swing, "new_players_since": new, "full_time": af.get("full_time", False),
+        }
+        m2 = af.get("momentum", {}).get("value", 0)
+        facts["right_now"] = "we're on top" if m2 >= 20 else f"{them} are on top" if m2 <= -20 else "it's fairly even"
+        facts["score_then"] = facts.pop("score_then")  # score when the change was made
+        sn = af.get("score_now", {})
+        u2, t2 = sn.get(fan, 0), sn.get(them, 0)
+        facts["score_now"] = (f"we're {max(u2, t2)}-{min(u2, t2)} {'up' if u2 > t2 else 'down'}" if u2 != t2 else f"it's {u2}-{t2}")
+    return facts
+
+
 # ---------- the coach's words ----------
 @activity.defn
 def write_card(workflow_id: str, match_id: int, sub_id: str, kind: str, fan_team: str) -> dict:
     info = activity.info()
     a = _load_analysis(match_id, sub_id)
-    extra = json.loads(a.pop("followup") or "{}")
-    for k in ("evidence", "out_today", "in_history"):
-        a[k] = json.loads(a[k])
-    a.pop("statsbomb_label", None)  # ground truth is for the trace, not for the words
-    a.pop("evidence", None)
-    payload = {**a, **{k: v for k, v in extra.items() if k not in ("after", "scores")}}
+    extra = json.loads(a["followup"] or "{}")
+    facts = _card_facts(a, extra, kind, fan_team)
     if kind == "sub_followup":
         after = extra.get("after", {})
-        payload["after"] = after
         mins = after.get("minute", a["minute"]) - a["minute"]
         headline = "🏁 At full time: did it work?" if after.get("full_time") else f"⏱ {mins} minutes on: is it working?"
         user = FOLLOWUP.format(followup_minute=after.get("minute"), mins=mins, headline=headline,
-                               analysis=json.dumps(payload, default=str, ensure_ascii=False))
+                               analysis=json.dumps(facts, ensure_ascii=False, indent=1))
         minute = float(after.get("minute", a["minute"]))
     else:
-        user = NOW.format(analysis=json.dumps(payload, default=str, ensure_ascii=False))
+        user = NOW.format(analysis=json.dumps(facts, ensure_ascii=False, indent=1))
         minute = float(a["minute"])
+    payload = {**extra, "verdict": a.get("verdict")}
     system = SYSTEM.format(fan=fan_team)
 
     meta = {"kind": kind, "sub_id": sub_id, "minute": minute, "reason": a["reason"],
-            "statsbomb_label": _load_analysis(match_id, sub_id)["statsbomb_label"], "attempt": info.attempt,
+            "statsbomb_label": a["statsbomb_label"], "attempt": info.attempt,
             "workflow_id": workflow_id}
     with _observe(sub_id, workflow_id, name=f"write_card:{kind}", as_type="generation", model=MODEL,
                   input=[{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -255,8 +325,15 @@ def write_card(workflow_id: str, match_id: int, sub_id: str, kind: str, fan_team
             else:
                 from anthropic import Anthropic
 
+                # Haiku 5.5 thinks by default and thinking counts toward max_tokens. Cards are short:
+                # thinking off + low effort = ~1.2s/card (vs ~4.7s adaptive). COACH_THINKING=adaptive to compare.
+                thinking = os.getenv("COACH_THINKING", "off")
+                kw = {"thinking": {"type": "disabled"}, "max_tokens": 400} if thinking == "off" else {"max_tokens": 2000}
                 msg = Anthropic(max_retries=0).messages.create(
-                    model=MODEL, max_tokens=300, system=system, messages=[{"role": "user", "content": user}])
+                    model=MODEL, system=system, messages=[{"role": "user", "content": user}],
+                    output_config={"effort": os.getenv("COACH_EFFORT", "low")}, **kw)
+                if msg.stop_reason == "refusal" or not any(b.type == "text" and b.text.strip() for b in msg.content):
+                    raise RuntimeError(f"no card text (stop_reason={msg.stop_reason}) - retrying")
         except Exception as e:
             if gen:
                 gen.update(level="ERROR", status_message=str(e))
