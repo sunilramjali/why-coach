@@ -187,6 +187,26 @@ async def resume():
     return {"paused": False}
 
 
+@app.post("/reset")
+async def reset():
+    """Back to a clean slate: stop every running match workflow, make sure worker + ClickHouse are up, clear the log."""
+    c = await client()
+    stopped = 0
+    async for wf in c.list_workflows('ExecutionStatus="Running"'):
+        try:
+            await c.get_workflow_handle(wf.id, run_id=wf.run_id).terminate("demo reset")
+            stopped += 1
+        except Exception:
+            pass
+    _docker("start", CH_CONTAINER)  # in case an outage scenario left it stopped
+    if MANAGE:
+        start_worker()
+    session.update(coach_id="", replay_id="", started=0.0)
+    events.clear()
+    log(f"🔄 reset: {stopped} running workflows stopped, ready for kick off")
+    return {"stopped": stopped}
+
+
 @app.get("/")
 def index():
     return FileResponse(ROOT / "web" / "index.html")

@@ -163,7 +163,10 @@
   <button disabled>🤔 Coach vs StatsBomb<small>Every run: the blue note on the 70' card. Our rules say tired legs, StatsBomb says tactical</small></button>
 
   <div class="group">Match</div>
-  <button id="pause" style="text-align:center">⏸ Pause</button>
+  <div class="row">
+    <button id="pause">⏸ Pause</button>
+    <button id="reset">🔄 Reset</button>
+  </div>
 
   <div class="group"><span class="dot" id="wdot"></span>Worker <span id="wtxt">–</span></div>
   <div class="row">
@@ -191,6 +194,15 @@ let paused = false;
 $("pause").onclick = async () => {
   const res = await fetch(paused ? "/resume" : "/pause", { method: "POST" });
   if (res.ok) { paused = !paused; showPause(); refreshEvents(); }
+};
+$("reset").onclick = async () => {
+  clearInterval(timer); timer = null; coach = null; replay = null; seen = new Set(); paused = false;
+  await fetch("/reset", { method: "POST" });
+  $("feed").innerHTML = '<div class="empty">Pick a scenario. When the manager makes a change, I\'ll tell you why.</div>';
+  $("clock").textContent = "–";
+  $("status").className = "status"; $("status").textContent = "9 May 2004 · replay · you're a Fulham fan";
+  $("pause").textContent = "⏸ Pause";
+  lock(false); refreshEvents();
 };
 function showPause() {
   $("pause").textContent = paused ? "▶️ Play" : "⏸ Pause";

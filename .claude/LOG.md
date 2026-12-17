@@ -39,3 +39,4 @@ Append-only. A SessionStart hook adds a `## Session <timestamp>` header each tim
 - NEXT for user: backup video, submit https://github.com/sunilramjali/why-coach by 17:45, rotate Anthropic + Langfuse keys after the event.
 - 17:33 Phone frame now real proportions (iPhone 15 393x852 ratio 0.4613, 96vh tall), rounder corners, Dynamic Island.
 - 17:36 Added ⏸ Pause / ▶️ Play toggle (signals to replay; subs wait for replay ticks). Tested: clock frozen at 58' for 12 s, resume → all 8 cards in order.
+- 17:38 Added 🔄 Reset: /reset terminates running workflows, docker start ClickHouse, ensures worker, clears log; page clears phone + unlocks buttons. Tested mid-match (4 workflows stopped).

@@ -11,7 +11,7 @@ Demo match: Fulham 0-1 Arsenal, 9 May 2004 (StatsBomb open data), replayed at 60
 > Status: demo-ready (kickoff() Hack Night, 17 Dec 2026). Build history: `.claude/LOG.md`.
 
 ## The demo page
-http://localhost:8000: title and the ClickHouse line on the left, a phone showing the fan's feed in the middle, and the **Demo control** panel on the right (scenario buttons, a ⏸ Pause / ▶️ Play toggle, worker status and kill/start buttons, a live "What's happening" log, and links to the Temporal UI and Langfuse). It fits one window.
+http://localhost:8000: title and the ClickHouse line on the left, a phone showing the fan's feed in the middle, and the **Demo control** panel on the right (scenario buttons, a ⏸ Pause / ▶️ Play toggle, 🔄 Reset (stops running match workflows, restarts ClickHouse + worker if needed, clears the phone), worker status and kill/start buttons, a live "What's happening" log, and links to the Temporal UI and Langfuse). It fits one window.
 
 Each card on the phone is visual:
 - a heading strip: type, team and minute;
