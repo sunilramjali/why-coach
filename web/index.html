@@ -73,7 +73,9 @@ async function poll() {
       meta.className = "meta";
       meta.innerHTML = `${c.minute}' · ${c.latency_ms} ms` + (c.attempt > 1 ? ` · <span class="retry">recovered on attempt ${c.attempt}</span>` : "");
       el.appendChild(meta);
-      $("feed").appendChild(el);
+      el.dataset.minute = c.minute + (c.kind === "sub_followup" ? 0.5 : 0);
+      const later = [...$("feed").children].find((x) => Number(x.dataset.minute) > Number(el.dataset.minute));
+      $("feed").insertBefore(el, later || null);  // keep match order even if a retry delays a card
       el.scrollIntoView({ behavior: "smooth" });
     }
     seen = d.cards.length;
